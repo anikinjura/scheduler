@@ -58,15 +58,24 @@ def article_amount_kopecks(payload, posting_id, pvz):
     return int(kopecks)
 
 
+def page_posting_ids(page):
+    return tuple(entry.get("postingId") if isinstance(entry, dict) else None for entry in page)
+
+
 def collect_turnover(day, pvz, load_page, load_article):
     entries, total = parse_giveout_page(load_page(0))
     if len(entries) != min(total, PAGE_SIZE):
         raise ValueError("Unexpected number of rows on the first giveout page")
+    seen_pages = [page_posting_ids(entries)]
 
     for offset in range(PAGE_SIZE, total, PAGE_SIZE):
         page, page_total = parse_giveout_page(load_page(offset))
         if page_total != total or len(page) != min(PAGE_SIZE, total - offset):
             raise ValueError(f"Giveout list changed or is incomplete at skip={offset}")
+        page_ids = page_posting_ids(page)
+        if page and page_ids in seen_pages:
+            raise ValueError(f"Giveout page is repeated at skip={offset}")
+        seen_pages.append(page_ids)
         entries.extend(page)
 
     postings = {}
