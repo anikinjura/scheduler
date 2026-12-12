@@ -1,10 +1,23 @@
+import io
 import json
+import sys
+import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from scheduler_runner.tasks.reports.turnover_report import collect_turnover, giveout_page_url
+from scheduler_runner.tasks.reports import turnover_report
+from scheduler_runner.tasks.reports.turnover_report import (
+    TurnoverScopeError,
+    TurnoverScopeSkip,
+    collect_in_edge,
+    collect_turnover,
+    giveout_page_url,
+)
 from scheduler_runner.tasks.reports.turnover_upload import build_turnover_rows
 
 DAY = date(2026, 12, 10)
@@ -211,3 +224,109 @@ class TurnoverTest(unittest.TestCase):
         self.assertEqual(json.loads(query["filter"][0])["operationTypes"], ["GiveoutAll"])
         with self.assertRaisesRegex(ValueError, "Unexpected number"):
             collect_turnover(DAY, PVZ, lambda _: {"entries": [], "totalCount": 1}, self.fail)
+
+
+class TurnoverCliScopeTest(unittest.TestCase):
+    RESULT = {
+        "date": DAY.isoformat(),
+        "pvz": PVZ,
+        "status": "complete",
+        "reported_rows": 1,
+        "unique_postings": 1,
+        "duplicate_rows": 0,
+        "priced_postings": 1,
+        "amount_kopecks": 100,
+        "details": [],
+    }
+
+    def run_cli(self, argv, *, configured, env_mode):
+        calls = []
+
+        def fake_collect(day, pvz, *, close_edge=False):
+            calls.append((day, pvz, close_edge))
+            return dict(self.RESULT)
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(turnover_report, "resolve_local_environment", return_value=(configured, env_mode)), \
+                patch.object(turnover_report, "collect_in_edge", side_effect=fake_collect), \
+                patch.object(sys, "argv", ["turnover_report.py", *argv]), \
+                redirect_stdout(stdout), redirect_stderr(stderr):
+            try:
+                code = turnover_report.main()
+            except SystemExit as exc:
+                code = exc.code
+        return code, calls, stdout.getvalue(), stderr.getvalue()
+
+    def test_unlisted_pvz_skips_before_output_collision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "report.json"
+            output.write_text("existing", encoding="utf-8")
+            code, calls, _, stderr = self.run_cli(
+                ["--date", DAY.isoformat(), "--pvz", "ЧЕБОКСАРЫ_144", "--output", str(output)],
+                configured="ЧЕБОКСАРЫ_144",
+                env_mode="production",
+            )
+            self.assertEqual(code, 0)
+            self.assertEqual(output.read_text(encoding="utf-8"), "existing")
+        self.assertEqual(calls, [])
+        self.assertIn("GIVEOUT_CARD_ENRICHMENT_ALLOWLIST", stderr)
+        self.assertIn("пропущен", stderr)
+
+    def test_absent_configured_pvz_skips_with_diagnostic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "report.json"
+            code, calls, _, stderr = self.run_cli(
+                ["--date", DAY.isoformat(), "--output", str(output)],
+                configured="",
+                env_mode="production",
+            )
+            self.assertFalse(output.exists())
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [])
+        self.assertIn("PVZ_ID", stderr)
+
+    def test_configured_allowlisted_pvz_collects_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "report.json"
+            code, calls, _, stderr = self.run_cli(
+                ["--date", DAY.isoformat(), "--output", str(output)],
+                configured=PVZ,
+                env_mode="production",
+            )
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), self.RESULT)
+        self.assertEqual(calls, [(DAY, PVZ, False)])
+        self.assertNotIn("SKIP", stderr)
+
+    def test_test_env_may_target_different_allowlisted_pvz(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "report.json"
+            code, calls, _, _ = self.run_cli(
+                ["--date", DAY.isoformat(), "--pvz", PVZ, "--output", str(output)],
+                configured="ЧЕБОКСАРЫ_144",
+                env_mode="test",
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [(DAY, PVZ, False)])
+
+    def test_production_explicit_pvz_mismatch_is_parser_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "report.json"
+            code, calls, _, stderr = self.run_cli(
+                ["--date", DAY.isoformat(), "--pvz", PVZ, "--output", str(output)],
+                configured="ЧЕБОКСАРЫ_144",
+                env_mode="production",
+            )
+            self.assertFalse(output.exists())
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [])
+        self.assertIn("не совпадает", stderr)
+        self.assertIn("production", stderr)
+
+    def test_collect_in_edge_guards_direct_calls(self):
+        with patch.object(turnover_report, "resolve_local_environment", return_value=("ЧЕБОКСАРЫ_144", "test")):
+            with self.assertRaises(TurnoverScopeSkip):
+                collect_in_edge(DAY, "ДРУГОЙ_1")
+        with patch.object(turnover_report, "resolve_local_environment", return_value=("ЧЕБОКСАРЫ_144", "production")):
+            with self.assertRaises(TurnoverScopeError):
+                collect_in_edge(DAY, PVZ)

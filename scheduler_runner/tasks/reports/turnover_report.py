@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import sys
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -13,6 +14,67 @@ OZON = "https://turbo-pvz.ozon.ru"
 GIVEOUT_API = "/api2/reports/give_out/logV2"
 ARTICLE_API = "/api2/article-tracking/Entity/full-info"
 PAGE_SIZE = 50
+
+# Rollout gate for full giveout card enrichment (one article request per posting).
+# Add a PVZ here only after its card data has been verified. This is the single
+# place that enables the collector for a PVZ; the list starts with one entry.
+GIVEOUT_CARD_ENRICHMENT_ALLOWLIST = frozenset({
+    "НОВОЧЕБОКСАРСК_115",
+})
+
+
+class TurnoverScopeError(ValueError):
+    """The requested PVZ is inconsistent with the local environment."""
+
+
+class TurnoverScopeSkip(Exception):
+    """Full card enrichment is not enabled for the requested PVZ yet."""
+
+
+def resolve_local_environment():
+    """Read PVZ_ID and ENV_MODE from config.base_config lazily.
+
+    The import stays inside this function so the CLI can parse arguments before
+    touching the machine-specific config file.
+    """
+    from config.base_config import ENV_MODE, PVZ_ID
+
+    return str(PVZ_ID).strip(), str(ENV_MODE).strip().lower()
+
+
+def resolve_target_pvz(requested_pvz, env_mode, configured_pvz):
+    """Validate the collection target before any side effect.
+
+    In production the target must equal the locally configured PVZ_ID. In test
+    mode another explicitly allowlisted PVZ is allowed. A missing or unlisted
+    target raises TurnoverScopeSkip so callers exit cleanly without collecting.
+    """
+    configured = str(configured_pvz or "").strip()
+    target = configured if requested_pvz is None else str(requested_pvz).strip()
+    mode = str(env_mode or "").strip().lower()
+
+    if mode not in ("production", "test"):
+        raise TurnoverScopeError(
+            f"ENV_MODE должен быть 'production' или 'test', получено: {mode or 'пусто'}"
+        )
+    if not target:
+        raise TurnoverScopeSkip(
+            "PVZ_ID не задан в конфигурации и --pvz не передан; сбор отчёта пропущен. "
+            "Укажите PVZ_ID в pvz_config.ini или передайте --pvz."
+        )
+    if mode == "production" and target != configured:
+        raise TurnoverScopeError(
+            f"PVZ '{target}' не совпадает с PVZ_ID '{configured or 'не задан'}' в production; "
+            "передайте --pvz без изменений или исправьте pvz_config.ini."
+        )
+    if target not in GIVEOUT_CARD_ENRICHMENT_ALLOWLIST:
+        raise TurnoverScopeSkip(
+            f"PVZ '{target}' не включён в GIVEOUT_CARD_ENRICHMENT_ALLOWLIST "
+            f"(ENV_MODE={mode}); сбор отчёта пропущен. "
+            "Добавьте ПВЗ в этот список в scheduler_runner/tasks/reports/turnover_report.py "
+            "после проверки обогащения карточек."
+        )
+    return target
 
 
 def giveout_page_url(day, offset):
@@ -129,6 +191,9 @@ def collect_turnover(day, pvz, load_page, load_article):
 
 
 def collect_in_edge(day, pvz, *, close_edge=False):
+    configured_pvz, env_mode = resolve_local_environment()
+    pvz = resolve_target_pvz(pvz, env_mode, configured_pvz)
+
     from copy import deepcopy
 
     from scheduler_runner.utils.parser.configs.base_configs.ozon_report_config import OZON_BASE_CONFIG
@@ -194,14 +259,22 @@ def collect_in_edge(day, pvz, *, close_edge=False):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--date", type=date.fromisoformat, default=datetime.now(MOSCOW).date())
-    cli.add_argument("--pvz", required=True)
+    cli.add_argument("--pvz", default=None, help="PVZ for collection (defaults to configured PVZ_ID)")
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--close-edge", action="store_true", help="Close running Edge before taking the profile snapshot")
     cli.add_argument("--upload", action="store_true", help="Upsert the report into its Google Sheets tabs")
     args = cli.parse_args()
+    configured_pvz, env_mode = resolve_local_environment()
+    try:
+        pvz = resolve_target_pvz(args.pvz, env_mode, configured_pvz)
+    except TurnoverScopeError as exc:
+        cli.error(str(exc))
+    except TurnoverScopeSkip as exc:
+        print(f"SKIP: {exc}", file=sys.stderr)
+        return 0
     if args.output.exists():
         cli.error(f"Output already exists: {args.output}")
-    result = collect_in_edge(args.date, args.pvz.strip(), close_edge=args.close_edge)
+    result = collect_in_edge(args.date, pvz, close_edge=args.close_edge)
     with args.output.open("x", encoding="utf-8") as output:
         json.dump(result, output, ensure_ascii=False, indent=2)
         output.write("\n")
