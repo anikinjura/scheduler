@@ -1,7 +1,9 @@
+import importlib
 import io
 import json
 import sys
 import tempfile
+import types
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
@@ -10,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from scheduler_runner.tasks.reports import turnover_report
+from scheduler_runner.tasks.reports import turnover_report, turnover_upload
 from scheduler_runner.tasks.reports.turnover_report import (
     TurnoverScopeError,
     TurnoverScopeSkip,
@@ -330,3 +332,193 @@ class TurnoverCliScopeTest(unittest.TestCase):
         with patch.object(turnover_report, "resolve_local_environment", return_value=("ЧЕБОКСАРЫ_144", "production")):
             with self.assertRaises(TurnoverScopeError):
                 collect_in_edge(DAY, PVZ)
+
+
+class TurnoverScheduleConfigTest(unittest.TestCase):
+    MODULE = "scheduler_runner.tasks.reports.config.scripts.turnover_report_config"
+
+    def load_config(self, pvz_id, env_mode):
+        """Import the schedule config with synthetic base_config values."""
+        fake_base_config = types.ModuleType("config.base_config")
+        fake_base_config.PVZ_ID = pvz_id
+        fake_base_config.ENV_MODE = env_mode
+        previous = sys.modules.get("config.base_config")
+        previous_schedule = sys.modules.get(self.MODULE)
+        sys.modules["config.base_config"] = fake_base_config
+        sys.modules.pop(self.MODULE, None)
+        try:
+            return importlib.import_module(self.MODULE)
+        finally:
+            if previous is None:
+                sys.modules.pop("config.base_config", None)
+            else:
+                sys.modules["config.base_config"] = previous
+            if previous_schedule is None:
+                sys.modules.pop(self.MODULE, None)
+            else:
+                sys.modules[self.MODULE] = previous_schedule
+
+    def test_allowlisted_production_schedule_has_exact_task(self):
+        module = self.load_config(PVZ, "production")
+        self.assertEqual(module.SCHEDULE, [{
+            "name": "TurnoverReport",
+            "module": "scheduler_runner.tasks.reports.turnover_report",
+            "args": ["--scheduled", "--close-edge"],
+            "schedule": "daily",
+            "time": "21:20",
+            "user": "operator",
+            "timeout": 600,
+        }])
+
+    def test_schedule_is_empty_for_other_pvz_or_environment(self):
+        for pvz_id, env_mode in (
+            ("ЧЕБОКСАРЫ_144", "production"),
+            (PVZ, "test"),
+            (PVZ, "development"),
+        ):
+            with self.subTest(pvz_id=pvz_id, env_mode=env_mode):
+                self.assertEqual(self.load_config(pvz_id, env_mode).SCHEDULE, [])
+
+    def test_is_schedule_enabled_normalizes_whitespace_and_case(self):
+        module = self.load_config(PVZ, "production")
+        self.assertTrue(module.is_schedule_enabled(f"  {PVZ}  ", " Production "))
+        self.assertFalse(module.is_schedule_enabled("ЧЕБОКСАРЫ_144", "production"))
+        self.assertFalse(module.is_schedule_enabled(PVZ, "test"))
+
+
+class TurnoverScheduledModeTest(unittest.TestCase):
+    COMPLETE = dict(TurnoverCliScopeTest.RESULT)
+    PARTIAL = {**TurnoverCliScopeTest.RESULT, "status": "partial", "priced_postings": 0}
+
+    def run_cli(self, argv, *, reports_dir, result, configured=PVZ, env_mode="production"):
+        calls, uploads = [], []
+
+        def fake_collect(day, pvz, *, close_edge=False):
+            calls.append((day, pvz, close_edge))
+            return dict(result)
+
+        def fake_upload(report):
+            # Capture which snapshots already exist at upload time.
+            uploads.append((dict(report), sorted(path.name for path in reports_dir.glob("*.json"))))
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(turnover_report, "resolve_local_environment", return_value=(configured, env_mode)), \
+                patch.object(turnover_report, "collect_in_edge", side_effect=fake_collect), \
+                patch.object(turnover_report, "scheduled_reports_dir", return_value=reports_dir), \
+                patch.object(turnover_upload, "upload_turnover", side_effect=fake_upload), \
+                patch.object(sys, "argv", ["turnover_report.py", *argv]), \
+                redirect_stdout(stdout), redirect_stderr(stderr):
+            try:
+                code = turnover_report.main()
+            except SystemExit as exc:
+                code = exc.code
+        return code, calls, uploads, stdout.getvalue(), stderr.getvalue()
+
+    def test_scheduled_complete_retains_json_before_upload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reports_dir = Path(tmp)
+            code, calls, uploads, _, _ = self.run_cli(
+                ["--scheduled", "--close-edge", "--date", DAY.isoformat()],
+                reports_dir=reports_dir,
+                result=self.COMPLETE,
+            )
+            files = sorted(reports_dir.glob("*.json"))
+            self.assertEqual(code, 0)
+            self.assertEqual(calls, [(DAY, PVZ, True)])
+            self.assertEqual(len(files), 1)
+            self.assertEqual(json.loads(files[0].read_text(encoding="utf-8")), self.COMPLETE)
+        self.assertEqual(len(uploads), 1)
+        self.assertEqual(uploads[0][0], self.COMPLETE)
+        self.assertEqual(uploads[0][1], [files[0].name])
+
+    def test_scheduled_partial_retains_json_without_upload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reports_dir = Path(tmp)
+            code, calls, uploads, _, stderr = self.run_cli(
+                ["--scheduled", "--close-edge", "--date", DAY.isoformat()],
+                reports_dir=reports_dir,
+                result=self.PARTIAL,
+            )
+            files = sorted(reports_dir.glob("*.json"))
+            self.assertEqual(code, 2)
+            self.assertEqual(calls, [(DAY, PVZ, True)])
+            self.assertEqual(uploads, [])
+            self.assertEqual(len(files), 1)
+            self.assertEqual(json.loads(files[0].read_text(encoding="utf-8")), self.PARTIAL)
+        self.assertIn("Scheduled publication skipped", stderr)
+
+    def test_scheduled_uses_moscow_today_and_configured_pvz(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(turnover_report, "moscow_today", return_value=DAY):
+                code, calls, uploads, _, _ = self.run_cli(
+                    ["--scheduled", "--close-edge"],
+                    reports_dir=Path(tmp),
+                    result=self.COMPLETE,
+                )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [(DAY, PVZ, True)])
+        self.assertEqual(len(uploads), 1)
+
+    def test_scheduled_outside_production_fails_before_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reports_dir = Path(tmp)
+            code, calls, uploads, _, stderr = self.run_cli(
+                ["--scheduled", "--close-edge"],
+                reports_dir=reports_dir,
+                result=self.COMPLETE,
+                env_mode="test",
+            )
+            self.assertEqual(list(reports_dir.iterdir()), [])
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [])
+        self.assertEqual(uploads, [])
+        self.assertIn("production", stderr)
+
+    def test_repeated_scheduled_runs_keep_distinct_snapshots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reports_dir = Path(tmp)
+            for _ in range(2):
+                code, _, _, _, _ = self.run_cli(
+                    ["--scheduled", "--close-edge", "--date", DAY.isoformat()],
+                    reports_dir=reports_dir,
+                    result=self.COMPLETE,
+                )
+                self.assertEqual(code, 0)
+            files = sorted(path.name for path in reports_dir.glob("*.json"))
+        self.assertEqual(len(files), 2)
+        self.assertNotEqual(files[0], files[1])
+
+    def test_runner_detailed_logs_flag_is_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _, _, _, _ = self.run_cli(
+                ["--scheduled", "--close-edge", "--detailed_logs", "--date", DAY.isoformat()],
+                reports_dir=Path(tmp),
+                result=self.COMPLETE,
+            )
+        self.assertEqual(code, 0)
+
+    def test_manual_run_still_requires_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, calls, uploads, _, stderr = self.run_cli(
+                ["--date", DAY.isoformat()],
+                reports_dir=Path(tmp),
+                result=self.COMPLETE,
+            )
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [])
+        self.assertEqual(uploads, [])
+        self.assertIn("--output", stderr)
+
+    def test_manual_upload_still_publishes_partial_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "manual.json"
+            code, calls, uploads, _, _ = self.run_cli(
+                ["--date", DAY.isoformat(), "--output", str(output), "--upload"],
+                reports_dir=Path(tmp),
+                result=self.PARTIAL,
+            )
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), self.PARTIAL)
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [(DAY, PVZ, False)])
+        self.assertEqual(len(uploads), 1)
+        self.assertEqual(uploads[0][0], self.PARTIAL)

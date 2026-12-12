@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -256,15 +257,68 @@ def collect_in_edge(day, pvz, *, close_edge=False):
         parser.close_browser()
 
 
+def moscow_today(now=None):
+    """Return the Moscow date at invocation (used as the scheduled default)."""
+    return (now or datetime.now(MOSCOW)).astimezone(MOSCOW).date()
+
+
+def scheduled_reports_dir():
+    """Project reports directory that receives retained per-run JSON snapshots."""
+    from config.base_config import PATH_CONFIG
+
+    return Path(PATH_CONFIG["REPORTS_ROOT"])
+
+
+def scheduled_report_path(day, pvz, now=None):
+    """Build a unique path for a scheduled run.
+
+    Repeated runs must never overwrite a previous snapshot: the name combines
+    the report date, the invocation time and a random suffix, so the local JSON
+    is always retained even after a successful upload.
+    """
+    created = (now or datetime.now(MOSCOW)).astimezone(MOSCOW)
+    stamp = created.strftime("%Y%m%dT%H%M%S_%f")
+    safe_pvz = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in str(pvz or ""))
+    return scheduled_reports_dir() / f"turnover_{safe_pvz}_{day.isoformat()}_{stamp}_{uuid.uuid4().hex}.json"
+
+
+def write_report(result, output):
+    """Persist the report before any upload; the file is never removed afterwards."""
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("x", encoding="utf-8") as handle:
+        json.dump(result, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--date", type=date.fromisoformat, default=datetime.now(MOSCOW).date())
+    cli.add_argument("--date", type=date.fromisoformat, default=None,
+                     help="Report date (defaults to the current Moscow date at invocation)")
     cli.add_argument("--pvz", default=None, help="PVZ for collection (defaults to configured PVZ_ID)")
-    cli.add_argument("--output", type=Path, required=True)
+    cli.add_argument("--output", type=Path, default=None,
+                     help="Manual run: new JSON file path (required without --scheduled)")
     cli.add_argument("--close-edge", action="store_true", help="Close running Edge before taking the profile snapshot")
     cli.add_argument("--upload", action="store_true", help="Upsert the report into its Google Sheets tabs")
+    cli.add_argument("--scheduled", action="store_true",
+                     help="Scheduler mode: retain a local snapshot and publish only complete reports")
+    # The runner appends --detailed_logs to every task when it is started with
+    # that flag; accept it here so an inherited runner flag cannot break the run.
+    cli.add_argument("--detailed_logs", action="store_true", help=argparse.SUPPRESS)
     args = cli.parse_args()
+
     configured_pvz, env_mode = resolve_local_environment()
+
+    # Gate before creating any output or starting Edge: scheduled publication is
+    # production-only, so test/development runs cannot write a report to sheets.
+    if args.scheduled and env_mode != "production":
+        cli.error(f"--scheduled публикует отчёт только в production; ENV_MODE={env_mode}")
+
+    if not args.scheduled and args.output is None:
+        cli.error("--output обязателен без --scheduled")
+    if args.scheduled and args.output is not None:
+        cli.error("--output не используется с --scheduled: отчёт сохраняется автоматически")
+
     try:
         pvz = resolve_target_pvz(args.pvz, env_mode, configured_pvz)
     except TurnoverScopeError as exc:
@@ -272,15 +326,31 @@ def main():
     except TurnoverScopeSkip as exc:
         print(f"SKIP: {exc}", file=sys.stderr)
         return 0
-    if args.output.exists():
-        cli.error(f"Output already exists: {args.output}")
-    result = collect_in_edge(args.date, pvz, close_edge=args.close_edge)
-    with args.output.open("x", encoding="utf-8") as output:
-        json.dump(result, output, ensure_ascii=False, indent=2)
-        output.write("\n")
+
+    day = args.date or moscow_today()
+    if args.scheduled:
+        output = scheduled_report_path(day, pvz)
+    else:
+        output = args.output
+        if output.exists():
+            cli.error(f"Output already exists: {output}")
+
+    result = collect_in_edge(day, pvz, close_edge=args.close_edge)
+    write_report(result, output)
     print(f"{result['status']}: {result['priced_postings']}/{result['unique_postings']} postings, "
           f"{result['amount_kopecks']} kopecks")
-    if args.upload:
+
+    if args.scheduled:
+        if result["status"] == "complete":
+            from .turnover_upload import upload_turnover
+
+            upload_turnover(result)
+        else:
+            # Publishing a partial report would overwrite a good summary row with
+            # incomplete totals; keep the JSON for diagnostics and exit with 2.
+            print(f"Scheduled publication skipped: report is {result['status']}; JSON retained at {output}",
+                  file=sys.stderr)
+    elif args.upload:
         from .turnover_upload import upload_turnover
 
         upload_turnover(result)
