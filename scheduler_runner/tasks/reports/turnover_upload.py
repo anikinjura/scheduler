@@ -69,6 +69,7 @@ def upload_turnover(report):
         keys = SHEET_KEYS[name]
         config = TableConfig(
             worksheet_name=name,
+            id_column=keys[-1],
             columns=[ColumnDefinition(column, required=column in keys, unique_key=column in keys)
                      for column in SHEET_COLUMNS[name]],
             unique_key_columns=list(keys),
