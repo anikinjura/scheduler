@@ -1,9 +1,8 @@
-"""Project turnover results onto the three sheets and reuse KPI batch upsert."""
+"""Project turnover results onto the summary and unified detail sheets."""
 
 from datetime import datetime, timedelta, timezone
 
 from .config.scripts.turnover_google_sheets_config import (
-    EXEMPLARS,
     POSTINGS,
     SHEET_COLUMNS,
     SHEET_KEYS,
@@ -26,7 +25,6 @@ def build_turnover_rows(report, updated_at=None):
     identity = (datetime.fromisoformat(report["date"]).strftime("%d.%m.%Y"), report["pvz"])
 
     postings = []
-    exemplars = []
     for row in report["details"]:
         moment = datetime.fromisoformat(row["giveout_moment"])
         if moment.utcoffset() is None:
@@ -34,20 +32,29 @@ def build_turnover_rows(report, updated_at=None):
         local_moment = moment.astimezone(MOSCOW).strftime("%d.%m.%Y %H:%M:%S")
         key = (*identity, row["posting_id"])
         amount = row.get("amount_kopecks")
-        postings.append((*key, row["posting_number"], local_moment,
-                         amount / 100 if amount is not None else "",
-                         "Получена" if amount is not None else "Не получена",
-                         _sheet_text(row.get("error", "")), timestamp))
-        for exemplar in row["exemplars"]:
-            exemplars.append((*key, exemplar["id"], _sheet_text(exemplar["name"]),
-                              exemplar["is_returned"], timestamp))
+        exemplars = sorted(row["exemplars"], key=lambda exemplar: int(exemplar["id"]))
+        ids = [exemplar["id"] for exemplar in exemplars]
+        if len(ids) != len(set(ids)):
+            raise ValueError(f"Duplicate exemplar ID for posting {row['posting_id']}")
+        # A giveout with no exemplars must still have one detail row and retain
+        # the posting value. The sentinel cannot collide with numeric Ozon IDs.
+        if not exemplars:
+            exemplars = [{"id": "НЕТ", "name": "", "is_returned": ""}]
+        for index, exemplar in enumerate(exemplars):
+            contribution = (amount / 100 if index == 0 else 0) if amount is not None else ""
+            postings.append((*key, row["posting_number"], local_moment,
+                             amount / 100 if amount is not None else "",
+                             "Получена" if amount is not None else "Не получена",
+                             _sheet_text(row.get("error", "")), timestamp,
+                             exemplar["id"], _sheet_text(exemplar["name"]),
+                             exemplar["is_returned"], contribution))
 
     summary = (*identity, report["reported_rows"], report["unique_postings"], report["priced_postings"],
                report["amount_kopecks"] / 100,
                "Полностью" if report["status"] == "complete" else "Частично", timestamp)
     return {
         name: [dict(zip(SHEET_COLUMNS[name], row, strict=True)) for row in rows]
-        for name, rows in ((POSTINGS, postings), (EXEMPLARS, exemplars), (SUMMARY, [summary]))
+        for name, rows in ((POSTINGS, postings), (SUMMARY, [summary]))
     }
 
 

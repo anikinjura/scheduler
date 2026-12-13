@@ -205,20 +205,34 @@ class TurnoverTest(unittest.TestCase):
         self.assertEqual(report["details"][0]["amount_kopecks"], 0)
         self.assertIn("error", report["details"][1])
 
-    def test_sheet_rows_keep_exemplars_separate_from_posting_value(self):
+    def test_unified_detail_rows_count_posting_value_once(self):
         report = collect_turnover(
             DAY, PVZ,
             lambda _: {"entries": [posting(1), posting(2)], "totalCount": 2},
             lambda row: article(int(row["posting_id"]), 240 if row["posting_id"] == "1" else None),
         )
         rows = build_turnover_rows(report)
-        self.assertEqual(list(rows), ["Оборот_детали", "Товары_выдачи", "Оборот"])
-        self.assertEqual(len(rows["Товары_выдачи"]), 4)
-        self.assertEqual(rows["Товары_выдачи"][0]["ID экземпляра"], "11")
+        self.assertEqual(list(rows), ["Оборот_детали", "Оборот"])
+        self.assertEqual(len(rows["Оборот_детали"]), 4)
+        self.assertEqual(rows["Оборот_детали"][0]["ID экземпляра"], "11")
+        self.assertEqual(rows["Оборот_детали"][0]["Наименование товара"], "Чай")
+        self.assertEqual(rows["Оборот_детали"][0]["Оценочная стоимость, ₽"], 240)
+        self.assertEqual(rows["Оборот_детали"][1]["Оценочная стоимость, ₽"], 240)
+        self.assertEqual([r["Вклад в оборот, ₽"] for r in rows["Оборот_детали"]], [240, 0, "", ""])
         self.assertEqual(rows["Оборот_детали"][0]["Время выдачи, МСК"], "10.12.2026 19:25:30")
-        self.assertEqual(rows["Оборот_детали"][1]["Оценочная стоимость, ₽"], "")
         self.assertEqual(rows["Оборот"][0]["Оценочная стоимость выдач, ₽"], 240)
         self.assertEqual(rows["Оборот"][0]["Статус полноты"], "Частично")
+
+    def test_missing_exemplars_keeps_one_posting_row(self):
+        report = collect_turnover(
+            DAY, PVZ,
+            lambda _: {"entries": [{**posting(1), "exemplars": []}], "totalCount": 1},
+            lambda row: article(int(row["posting_id"]), 10),
+        )
+        rows = build_turnover_rows(report)["Оборот_детали"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["ID экземпляра"], "НЕТ")
+        self.assertEqual(rows[0]["Вклад в оборот, ₽"], 10)
 
     def test_page_url_and_incomplete_list(self):
         query = parse_qs(urlsplit(giveout_page_url(DAY, 50)).query)
