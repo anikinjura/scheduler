@@ -80,10 +80,14 @@
     if (!timer) timer = setTimeout(scan, 500)
   })
   function update(paused) {
-    if (paused) return halt()
+    if (paused) {
+      if (active) record("Диагностика остановлена")
+      return halt()
+    }
     if (active) return
     active = true
     previous = ""
+    record("Диагностика начата")
     document.body.append(box)
     changes.observe(document.body, {subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["hidden","class","style"]})
     resources.observe({type:"resource"})

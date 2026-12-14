@@ -3,6 +3,7 @@ const storage = chrome.storage.local
 async function refresh() {
   const data = await storage.get(null)
   const keys = Object.keys(data).filter(key => key.startsWith("event-"))
+  ui("export").textContent = "Автоэкспорт · " + (data.exportStatus || "ожидается в 21:15 МСК")
   ui("info").textContent = (data.paused ? "Пауза" : "Сбор разрешён") + " · Событий " + keys.length + " · Вкладок " + new Set(keys.map(k => data[k].tab).filter(Boolean)).size
   ui("toggle").textContent = data.paused ? "Продолжить" : "Стоп во всех вкладках"
   ui("toggle").disabled = false
@@ -16,8 +17,8 @@ async function refresh() {
     const events = Object.keys(current).filter(k => k.startsWith("event-"))
       .map(k => current[k]).sort((a,b) => a.at.localeCompare(b.at) || String(a.page).localeCompare(String(b.page)) || a.sequence - b.sequence)
     const a = document.createElement("a")
-    a.href = URL.createObjectURL(new Blob([JSON.stringify({version:5,events},null,2)],{type:"application/json"}))
-    a.download = "pvz-shift-v5.json"
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({version:6,events},null,2)],{type:"application/json"}))
+    a.download = "pvz-shift-v6.json"
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href),10000)
   }

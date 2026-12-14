@@ -1,3 +1,4 @@
+importScripts("daily.js")
 const pending = new Map()
 // A duplicated tab can inherit sessionStorage. Use the actual sender tab instead.
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
