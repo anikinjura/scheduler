@@ -1,5 +1,9 @@
 // Only fixed labels may leave the analyser, including for dynamic object keys.
 const fields = new Set((
+  "logV2 totalCount exemplarName productName skuId offerId sellerId articleType statusGroup " +
+  "paymentType paymentStatus totalAmount unitPrice declaredValue declaredPrice totalCost " +
+  "discount discountedPrice currency value balance refundAmount returnId returnNumber " +
+  "isIssued isGivenOut isCancelled isAccepted isPartial returnedAt issuedAt operationId " +
   "data result payload entries items products goods orders order postings posting " +
   "article articles contents exemplars exemplar giveout giveOut returns prices priceInfo " +
   "orderId orderNumber postingId postingNumber exemplarId id sku productId articleId " +
@@ -34,4 +38,14 @@ export function schema(value) {
   }
   visit(value, "$", 0)
   return [...paths].sort()
+}
+
+// Never emit request paths, dynamic segments, headers or query strings.
+export function source(raw) {
+  const path = new URL(raw).pathname.toLowerCase()
+  if (path === "/api2/reports/give_out/logv2") return "give_out/logV2"
+  if (path === "/api2/article-tracking/entity/full-info") return "Entity/full-info"
+  const family = path.match(/give[-_]?out|hand[-_]?out|issuance|return|reject|refusal|posting|article|exemplar|order/)
+  const action = path.match(/confirm|complete|cancel|validate|scan|search|check|list|detail|info|create/)
+  return [family?.[0] || "other", action?.[0] || "other"].join("/")
 }

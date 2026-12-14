@@ -9,3 +9,7 @@ assert.deepEqual(result, ["$.*.postingId number","$.article object","$.article.e
   "$.article.exemplars[] object","$.article.exemplars[].exemplarId number",
   "$.article.exemplars[].isReturned boolean","$.article.priceInCurrency number"].sort())
 assert.throws(()=>schema(Array(5001).fill(1)))
+import {source} from "./panel/schema.mjs"
+assert.equal(source("https://turbo-pvz.ozon.ru/api2/article-tracking/Entity/full-info?entityId=123"),"Entity/full-info")
+assert.equal(source("https://turbo-pvz.ozon.ru/api2/order/123/confirm"),"order/confirm")
+assert.deepEqual(schema({exemplarName:"secret",refundAmount:120}), ["$.exemplarName string","$.refundAmount number"])
