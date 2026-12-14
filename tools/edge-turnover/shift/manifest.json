@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "ПВЗ · Диагностика смены",
-  "version": "0.4.0",
+  "version": "0.5.0",
+  "background": {"service_worker": "worker.js"},
   "permissions": ["storage"],
   "content_scripts": [{
     "matches": ["https://turbo-pvz.ozon.ru/*"],

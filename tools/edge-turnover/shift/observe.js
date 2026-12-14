@@ -1,10 +1,13 @@
 (() => {
+  const tabKey = chrome.runtime.sendMessage("tab-key").catch(() => null)
+  const page = crypto.randomUUID()
+  let sequence = 0
   const box = document.createElement("div")
   box.style.cssText = "position:fixed;bottom:6px;right:6px;z-index:2147483647"
   const root = box.attachShadow({mode:"closed"})
   const stop = document.createElement("button")
   stop.style.cssText = "background:#145345;color:white;padding:7px;border:0;border-radius:6px;cursor:pointer"
-  stop.textContent = "ПВЗ · Диагностика · Стоп"
+  stop.textContent = "ПВЗ · Стоп во всех вкладках"
   stop.onclick = () => chrome.storage.local.set({paused:true})
   root.append(stop)
 
@@ -22,14 +25,18 @@
     if (path.startsWith("/returns-from-customer")) return "приём возврата"
     if (path.startsWith("/reports/")) return "отчёт"
     if (path.startsWith("/search")) return "поиск"
+    if (path === "/orders" || path.startsWith("/orders/")) return "выдача"
     if (/give[-_]?out|issuance|handout/.test(path)) return "выдача"
     return "другая страница"
   }
 
   function record(signal) {
     if (!active) return
-    const event = {at:new Date().toISOString(), area:area(), signal}
-    chrome.storage.local.set({["event-"+crypto.randomUUID()]:event}).catch(() => {
+    const event = {at:new Date().toISOString(), area:area(), signal, page, sequence:++sequence, visible:!document.hidden}
+    tabKey.then(tab => {
+      if (!tab) throw Error("Missing tab key")
+      return chrome.storage.local.set({["event-"+crypto.randomUUID()]:{...event, tab}})
+    }).catch(() => {
       halt()
       stop.textContent = "ПВЗ · Ошибка сохранения"
       document.body.append(box)
@@ -86,6 +93,9 @@
     if (area === "local" && changes.paused) update(changes.paused.newValue)
   })
   chrome.storage.local.get("paused").then(data => update(data.paused))
+  document.addEventListener("visibilitychange", () => {
+    if (active && !document.hidden) scan()
+  })
   window.addEventListener("pagehide", halt)
   window.addEventListener("pageshow", e => {
     if (e.persisted) chrome.storage.local.get("paused").then(data => update(data.paused))
