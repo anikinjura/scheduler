@@ -3,13 +3,15 @@
   const page = crypto.randomUUID()
   let sequence = 0
   const box = document.createElement("div")
-  box.style.cssText = "position:fixed;bottom:6px;right:6px;z-index:2147483647"
-  const root = box.attachShadow({mode:"closed"})
-  const stop = document.createElement("button")
-  stop.style.cssText = "background:#145345;color:white;padding:7px;border:0;border-radius:6px;cursor:pointer"
-  stop.textContent = "ПВЗ · Стоп во всех вкладках"
-  stop.onclick = () => chrome.storage.local.set({paused:true})
-  root.append(stop)
+  box.setAttribute("role", "status")
+  box.style.cssText = "all:initial;position:fixed;bottom:8px;right:8px;z-index:2147483647;" +
+    "width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 1px white,0 0 3px #0006;" +
+    "pointer-events:none!important;user-select:none"
+  function indicate(color, label) {
+    box.style.backgroundColor = color
+    box.setAttribute("aria-label", "ПВЗ · " + label)
+    if (!box.isConnected) document.body.append(box)
+  }
 
   let active = false, previous = "", timer
   function halt() {
@@ -38,8 +40,7 @@
       return chrome.storage.local.set({["event-"+crypto.randomUUID()]:{...event, tab}})
     }).catch(() => {
       halt()
-      stop.textContent = "ПВЗ · Ошибка сохранения"
-      document.body.append(box)
+      indicate("#c62828", "Ошибка сохранения")
     })
   }
 
@@ -82,13 +83,14 @@
   function update(paused) {
     if (paused) {
       if (active) record("Диагностика остановлена")
-      return halt()
+      halt()
+      return indicate("#64748b", "Пауза")
     }
     if (active) return
     active = true
     previous = ""
     record("Диагностика начата")
-    document.body.append(box)
+    indicate("#15803d", "Диагностика активна")
     changes.observe(document.body, {subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["hidden","class","style"]})
     resources.observe({type:"resource"})
     scan()
