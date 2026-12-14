@@ -3,6 +3,10 @@
 <style>body{font:15px system-ui;margin:24px;color:#183447}button{padding:9px;margin-right:8px}pre{white-space:pre-wrap}</style>
 <h2>Диагностика выдачи · Турбо ПВЗ</h2>
 <p>До 14 часов в этой вкладке. Оставьте DevTools открытыми. Схемы без значений сохраняются в профиле Edge до очистки.</p>
+<label>Сценарий проверки <select id="scenario">
+<option>Общий</option><option>Выдача</option><option>Отказ при выдаче</option>
+<option>Возврат после выдачи</option><option>Журнал и карточки</option></select></label>
+<p id="money"></p>
 <button id="start" disabled>Начать</button><button id="stop" disabled>Остановить</button>
 <button id="save" disabled>Скачать JSON</button>
 <button id="clear" disabled>Очистить журнал</button><p id="state">Остановлено</p><pre id="preview"></pre>
