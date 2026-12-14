@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "ПВЗ · Диагностика смены",
+  "version": "0.4.0",
+  "permissions": ["storage"],
+  "content_scripts": [{
+    "matches": ["https://turbo-pvz.ozon.ru/*"],
+    "js": ["observe.js"],
+    "run_at": "document_idle"
+  }],
+  "action": {"default_popup": "popup.html", "default_title": "ПВЗ · Журнал смены"}
+}
