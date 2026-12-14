@@ -372,17 +372,10 @@ class TurnoverScheduleConfigTest(unittest.TestCase):
             else:
                 sys.modules[self.MODULE] = previous_schedule
 
-    def test_allowlisted_production_schedule_has_exact_task(self):
+    def test_no_automatic_card_requests_even_for_production_115(self):
         module = self.load_config(PVZ, "production")
-        self.assertEqual(module.SCHEDULE, [{
-            "name": "TurnoverReport",
-            "module": "scheduler_runner.tasks.reports.turnover_report",
-            "args": ["--scheduled", "--close-edge"],
-            "schedule": "daily",
-            "time": "21:20",
-            "user": "operator",
-            "timeout": 600,
-        }])
+        self.assertEqual(module.SCHEDULE, [])
+        self.assertFalse(module.is_schedule_enabled(PVZ, "production"))
 
     def test_schedule_is_empty_for_other_pvz_or_environment(self):
         for pvz_id, env_mode in (
@@ -395,9 +388,10 @@ class TurnoverScheduleConfigTest(unittest.TestCase):
 
     def test_is_schedule_enabled_normalizes_whitespace_and_case(self):
         module = self.load_config(PVZ, "production")
-        self.assertTrue(module.is_schedule_enabled(f"  {PVZ}  ", " Production "))
-        self.assertFalse(module.is_schedule_enabled("ЧЕБОКСАРЫ_144", "production"))
-        self.assertFalse(module.is_schedule_enabled(PVZ, "test"))
+        with patch.object(module, "AUTO_RUN_ENABLED", True):
+            self.assertTrue(module.is_schedule_enabled(f"  {PVZ}  ", " Production "))
+            self.assertFalse(module.is_schedule_enabled("ЧЕБОКСАРЫ_144", "production"))
+            self.assertFalse(module.is_schedule_enabled(PVZ, "test"))
 
 
 class TurnoverScheduledModeTest(unittest.TestCase):

@@ -3,7 +3,7 @@ turnover_report_config.py
 
 Ежедневный отчёт об оценочной стоимости выдач (TurnoverReport).
 
-Задача включает публикацию только для проверенного ПВЗ: список разрешённых
+Автозапуск приостановлен после HTTP 429. При возобновлении действует правило: список разрешённых
 объектов не дублируется, а берётся из общего
 ``GIVEOUT_CARD_ENRICHMENT_ALLOWLIST`` в модуле отчёта.
 
@@ -24,6 +24,7 @@ from config.base_config import ENV_MODE, PVZ_ID
 
 from scheduler_runner.tasks.reports.turnover_report import GIVEOUT_CARD_ENRICHMENT_ALLOWLIST
 
+AUTO_RUN_ENABLED = False
 MODULE_PATH = "scheduler_runner.tasks.reports.turnover_report"
 
 
@@ -35,7 +36,7 @@ def is_schedule_enabled(pvz_id, env_mode):
     """
     mode = str(env_mode or "").strip().lower()
     pvz = str(pvz_id or "").strip()
-    return mode == "production" and pvz in GIVEOUT_CARD_ENRICHMENT_ALLOWLIST
+    return AUTO_RUN_ENABLED and mode == "production" and pvz in GIVEOUT_CARD_ENRICHMENT_ALLOWLIST
 
 
 TASK_CONFIG = {
