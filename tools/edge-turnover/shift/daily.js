@@ -20,7 +20,7 @@ async function exportDays(now = Date.now()) {
       String(x.page).localeCompare(String(y.page)) || x.sequence - y.sequence || a.localeCompare(b))
     const events = rows.map(([,event]) => event)
     const marker = "export-" + day
-    const json = JSON.stringify({version:6, day, timezone:"Europe/Moscow", events})
+    const json = JSON.stringify({version:7,stats:shiftStats(events), day, timezone:"Europe/Moscow", events})
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
       new TextEncoder().encode(json)))).join("-")
     let state = snapshot[marker]

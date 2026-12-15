@@ -17,8 +17,8 @@ async function refresh() {
     const events = Object.keys(current).filter(k => k.startsWith("event-"))
       .map(k => current[k]).sort((a,b) => a.at.localeCompare(b.at) || String(a.page).localeCompare(String(b.page)) || a.sequence - b.sequence)
     const a = document.createElement("a")
-    a.href = URL.createObjectURL(new Blob([JSON.stringify({version:6,events},null,2)],{type:"application/json"}))
-    a.download = "pvz-shift-v6.json"
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({version:7,stats:shiftStats(events),events},null,2)],{type:"application/json"}))
+    a.download = "pvz-shift-v7.json"
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href),10000)
   }

@@ -23,7 +23,7 @@ const downloads = {
 const listener = {addListener(){}}
 const chrome = {storage:{local},downloads,alarms:{onAlarm:listener},
   runtime:{onInstalled:listener,onStartup:listener}}
-const run = vm.runInNewContext(readFileSync(new URL("shift/daily.js",import.meta.url),"utf8")+
+const run = vm.runInNewContext(readFileSync(new URL("shift/signals.js",import.meta.url),"utf8")+"\n"+readFileSync(new URL("shift/daily.js",import.meta.url),"utf8")+
   "\nexportDays", {chrome,crypto:webcrypto,TextEncoder})
 await run(t-1)
 assert.equal(files.length,0)

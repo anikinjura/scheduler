@@ -1,0 +1,53 @@
+// Fixed vocabulary shared by the worker, content script and exports.
+function operation(raw) {
+  const url = new URL(raw)
+  if (url.origin !== "https://turbo-pvz.ozon.ru") return
+  const path = url.pathname.toLowerCase()
+  if (!path.startsWith("/api2/")) return
+  if (path === "/api2/article-tracking/entity/full-info") return "Entity/full-info"
+  if (path === "/api2/reports/give_out/logv2") return "give_out/logV2"
+  const family = /reject|refus|decline/.test(path) ? "отказ"
+    : /returns?[-_]?from[-_]?customer|customer[-_]?returns?/.test(path) ? "приём возврата"
+    : /return|refund/.test(path) ? "возврат"
+    : /give[-_]?out|issuance|hand[-_]?out/.test(path) ? "выдача"
+    : /posting|order|exemplar|article/.test(path) ? "отправление" : null
+  if (!family) return
+  const actions = path.match(/confirm|complete|finish|cancel|validate|scan|barcode|search|check|list|detail|info|create|accept|prepare|preview|calculate|reason|price|status|available|history|resolve|process|init|submit|find|start|partial|payment|refund|items|products/g)
+  return family + "/" + (actions?.slice(0,4).join("/") || "прочее")
+}
+
+function label(text) {
+  if (text.length > 100) return
+  const s = text.toLowerCase().replace(/\s+/g," ").trim().replace(/:$/, "")
+  if (s === "оценочная стоимость") return "оценочная стоимость"
+  if (/^(сумма )?к оплате$/.test(s)) return "к оплате"
+  if (/^(отсканируйте|сканировать) (штрихкод|штрих-код|код)( клиента| покупателя| товара)?$/.test(s)) return "сканирование"
+  if (/^(состав заказа|товары в заказе|товары к выдаче)$/.test(s)) return "состав заказа"
+  if (/^(примерка|на примерке|передать на примерку)$/.test(s)) return "примерка"
+  if (/^(выдать|выдать заказ|подтвердить выдачу|завершить выдачу)$/.test(s)) return "подтверждение выдачи"
+  if (/^(заказ выдан|выдача завершена|товары выданы)$/.test(s)) return "сообщение о выдаче"
+  if (/^(отказ|отказаться|отказ от товара|частичный отказ)$/.test(s)) return "отказ"
+  if (/^(принять возврат|оформить возврат|возврат оформлен)$/.test(s)) return "возврат"
+}
+
+function shiftStats(events) {
+  const http = {}, transitions = {}, previous = new Map()
+  for (const e of [...events].sort((a,b) => a.at.localeCompare(b.at) || a.sequence - b.sequence)) {
+    if (e.kind === "http") {
+      const key = [e.method,e.signal,e.status].join(" ")
+      http[key] = (http[key] || 0) + 1
+    }
+    if (!e.page || !e.tab) continue
+    const scope = e.tab + "/" + e.page
+    if (e.kind === "control") previous.delete(scope)
+    if (!["http","ui"].includes(e.kind)) continue
+    const current = e.area + " · " + e.signal
+    const last = previous.get(scope)
+    if (last && Date.parse(e.at) - Date.parse(last.at) <= 120000) {
+      const key = last.current + " → " + current
+      transitions[key] = (transitions[key] || 0) + 1
+    }
+    previous.set(scope, {at:e.at,current})
+  }
+  return {http, transitions}
+}

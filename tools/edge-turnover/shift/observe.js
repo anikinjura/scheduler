@@ -32,9 +32,9 @@
     return "другая страница"
   }
 
-  function record(signal) {
+  function record(signal, kind = "control", metrics = {}) {
     if (!active) return
-    const event = {at:new Date().toISOString(), area:area(), signal, page, sequence:++sequence, visible:!document.hidden}
+    const event = {at:new Date().toISOString(), area:area(), signal, kind, ...metrics, page, sequence:++sequence, visible:!document.hidden}
     tabKey.then(tab => {
       if (!tab) throw Error("Missing tab key")
       return chrome.storage.local.set({["event-"+crypto.randomUUID()]:{...event, tab}})
@@ -44,17 +44,22 @@
     })
   }
 
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (sender.id !== chrome.runtime.id || message?.kind !== "http") return
+    const {signal, method, status, completedAt} = message
+    record(signal, "http", {method, status, completedAt})
+  })
+
   const resources = new PerformanceObserver(list => {
     for (const entry of list.getEntries()) {
       if (!["fetch","xmlhttprequest"].includes(entry.initiatorType)) continue
-      const url = new URL(entry.name, location.href)
-      if (url.origin !== location.origin) continue
-      const path = url.pathname.toLowerCase()
-      if (path === "/api2/article-tracking/entity/full-info") record("Entity/full-info")
-      else if (path === "/api2/reports/give_out/logv2") record("give_out/logV2")
-      else if (/^\/api2\/[^?]*(reject|refus|decline)/.test(path)) record("запрос отказа")
-      else if (/^\/api2\/[^?]*(return|refund)/.test(path)) record("запрос возврата")
-      else if (/^\/api2\/[^?]*(give[-_]?out|issuance|handout)/.test(path)) record("запрос выдачи")
+      const signal = operation(entry.name)
+      if (signal) record(signal, "timing", {
+        durationMs: Math.round(entry.duration),
+        encodedBytes: entry.encodedBodySize,
+        decodedBytes: entry.decodedBodySize,
+        status: entry.responseStatus || null
+      })
     }
   })
 
@@ -64,16 +69,16 @@
     const found = new Set()
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
     for (let node; (node = walker.nextNode());) {
-      const match = node.data.match(/^\s*(оценочная\s+стоимость|сумма\s+к\s+оплате|к\s+оплате)\s*:?\s*$/i)
+      const match = label(node.data)
       if (!match) continue
       const el = node.parentElement
       if (el.closest("script,style,textarea,[contenteditable]") || !el.getClientRects().length ||
           getComputedStyle(el).visibility !== "visible") continue
-      found.add(/оценочная/i.test(match[1]) ? "оценочная стоимость" : "к оплате")
+      found.add(match)
     }
     const state = area() + "|" + [...found].sort().join("|")
     if (state !== previous) {
-      record([...found].sort().join(" + ") || "без подписи цены")
+      record([...found].sort().join(" + ") || "нет известных подписей", "ui")
       previous = state
     }
   }
