@@ -3,16 +3,16 @@ function operation(raw) {
   const url = new URL(raw)
   if (url.origin !== "https://turbo-pvz.ozon.ru") return
   const path = url.pathname.toLowerCase()
-  if (!path.startsWith("/api2/")) return
+  if (!/^\/(api[0-9]*|graphql)(\/|$)/.test(path)) return
+  if (/auth|login|password|token|session|profile|passport|credential|cookie|oauth|account|permission|phone|address|contact|payment-card|secret/i.test(path)) return
   if (path === "/api2/article-tracking/entity/full-info") return "Entity/full-info"
   if (path === "/api2/reports/give_out/logv2") return "give_out/logV2"
   const family = /reject|refus|decline/.test(path) ? "отказ"
     : /returns?[-_]?from[-_]?customer|customer[-_]?returns?/.test(path) ? "приём возврата"
     : /return|refund/.test(path) ? "возврат"
     : /give[-_]?out|issuance|hand[-_]?out/.test(path) ? "выдача"
-    : /posting|order|exemplar|article/.test(path) ? "отправление" : null
-  if (!family) return
-  const actions = path.match(/confirm|complete|finish|cancel|validate|scan|barcode|search|check|list|detail|info|create|accept|prepare|preview|calculate|reason|price|status|available|history|resolve|process|init|submit|find|start|partial|payment|refund|items|products/g)
+    : /posting|order|exemplar|article/.test(path) ? "отправление" : "другое"
+  const actions = path.match(/confirm|complete|finish|cancel|validate|scan|barcode|search|check|list|detail|info|create|accept|prepare|preview|calculate|reason|price|status|available|history|resolve|process|init|submit|find|start|partial|payment|refund|items|products|assign|reserve|release|update|state|commit|receive|calculate|summary|basket|position|batch|finish|deliver|cash|amount|cost|value|total|estimate|content|verify|issue|package|pick|close|open|save|change|remove|add|load|fetch|read|get|print|code|operation/g)
   return family + "/" + (actions?.slice(0,4).join("/") || "прочее")
 }
 
@@ -49,5 +49,19 @@ function shiftStats(events) {
     }
     previous.set(scope, {at:e.at,current})
   }
-  return {http, transitions}
+  const coverage = {}, candidates = {}
+  for (const e of events) {
+    if (!["schema","http","timing"].includes(e.kind)) continue
+    const key = e.area + " · " + e.signal
+    const row = coverage[key] ||= {http:0,timing:0,schema:0}
+    row[e.kind]++
+    if (e.kind !== "schema") continue
+    const outcome = "result/" + e.result
+    row[outcome] = (row[outcome] || 0) + 1
+    for (const name of e.fields) {
+      const field = key + " · " + name
+      candidates[field] = (candidates[field] || 0) + 1
+    }
+  }
+  return {http, transitions, coverage, candidates}
 }

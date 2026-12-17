@@ -26,6 +26,6 @@ function reportRequest(details) {
     completedAt:details.timeStamp
   }, {documentId:details.documentId}).catch(() => {}) // Page closed or not yet loaded.
 }
-const filter = {urls:["https://turbo-pvz.ozon.ru/api2/*"], types:["xmlhttprequest"]}
+const filter = {urls:["https://turbo-pvz.ozon.ru/*"], types:["xmlhttprequest"]}
 chrome.webRequest.onCompleted.addListener(reportRequest, filter)
 chrome.webRequest.onErrorOccurred.addListener(reportRequest, filter)

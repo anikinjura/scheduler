@@ -10,12 +10,13 @@
   function indicate(color, label) {
     box.style.backgroundColor = color
     box.setAttribute("aria-label", "ПВЗ · " + label)
-    if (!box.isConnected) document.body.append(box)
+    if (!box.isConnected && document.body) document.body.append(box)
   }
 
   let active = false, previous = "", timer
   function halt() {
     active = false
+    window.dispatchEvent(new CustomEvent("pvz8-mode",{detail:false}))
     clearTimeout(timer)
     changes.disconnect()
     resources.disconnect()
@@ -50,6 +51,23 @@
     record(signal, "http", {method, status, completedAt})
   })
 
+  // Page events are untrusted. Reconstruct only fixed labels, never copy payloads.
+  window.addEventListener("pvz8-schema", event => {
+    if (!active || typeof event.detail !== "string" || event.detail.length > 5000) return
+    try {
+      const {signal,result,fields} = JSON.parse(event.detail)
+      if (typeof signal !== "string" || !["ok","partial","skip","large","invalid"].includes(result)) return
+      if (!["Entity/full-info","give_out/logV2"].includes(signal)) {
+        const [family,...parts] = signal.split("/")
+        if (!["отказ","приём возврата","возврат","выдача","отправление","другое"].includes(family)) return
+        if (!parts.length || parts.length > 4 || !parts.every(part => part === "прочее" ||
+          (/^[a-z]+$/.test(part) && operation("https://turbo-pvz.ozon.ru/api2/"+part)?.endsWith("/"+part)))) return
+      }
+      if (!Array.isArray(fields) || fields.length > knownFields.length || !fields.every(k=>knownFields.includes(k))) return
+      record(signal,"schema",{result,fields:[...new Set(fields)]})
+    } catch { /* malformed page event */ }
+  })
+
   const resources = new PerformanceObserver(list => {
     for (const entry of list.getEntries()) {
       if (!["fetch","xmlhttprequest"].includes(entry.initiatorType)) continue
@@ -66,6 +84,7 @@
   function scan() {
     timer = null
     if (!active) return
+    if (!document.body) return
     const found = new Set()
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
     for (let node; (node = walker.nextNode());) {
@@ -93,13 +112,18 @@
     }
     if (active) return
     active = true
+    window.dispatchEvent(new CustomEvent("pvz8-mode",{detail:true}))
     previous = ""
     record("Диагностика начата")
     indicate("#15803d", "Диагностика активна")
-    changes.observe(document.body, {subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["hidden","class","style"]})
+    changes.observe(document, {subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:["hidden","class","style"]})
     resources.observe({type:"resource"})
     scan()
   }
+  document.addEventListener("DOMContentLoaded", () => {
+    if (!box.isConnected && box.hasAttribute("aria-label")) document.body?.append(box)
+    scan()
+  })
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && changes.paused) update(changes.paused.newValue)
   })
