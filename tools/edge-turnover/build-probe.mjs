@@ -7,4 +7,4 @@ const fields = Function(schema.replace("export function","function")+";return [.
 const operation = read("shift/signals.js").split("function label")[0]
 const vocab = 'const knownFields = '+JSON.stringify(fields)+'\n'
 emit("fields.js",vocab)
-emit("probe.js","(() => {\n"+operation+vocab+read("probe-source.js")+"\n})()\n")
+emit("probe.js","(() => {\n"+operation+vocab+read("shift/snapshots.js")+read("probe-source.js")+"\n})()\n")

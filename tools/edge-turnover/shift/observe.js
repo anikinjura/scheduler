@@ -75,6 +75,24 @@
     } catch { /* malformed page event */ }
   })
 
+  window.addEventListener("pvz10-snapshot", event => {
+    if (!active || typeof event.detail !== "string" || event.detail.length > 100000) return
+    try {
+      const input = JSON.parse(event.detail)
+      if (!["orders","full-info"].includes(input.source) || !Array.isArray(input.rows) || input.rows.length > 100 ||
+          !Number.isInteger(input.rejected) || input.rejected < 0 || input.rejected > 100) return
+      if (!Number.isInteger(input.status) || input.status < 200 || input.status >= 300) return
+      if (input.source === "orders" && area() !== "выдача") return
+      if (input.source === "full-info" && input.signal !== "Entity/full-info") return
+      const rows = input.rows.map(pvzSnapshot)
+      chrome.runtime.sendMessage({kind:"snapshots",source:input.source,rows,rejected:input.rejected,
+        area:area(),page,at:new Date().toISOString()}).then(result => {
+          if (!result?.ok) record("Ошибка сохранения снимков", "snapshot-error")
+          else if (input.rejected) record("Неподдерживаемая структура цен", "snapshot-error",{count:input.rejected})
+        }).catch(()=>record("Ошибка сохранения снимков", "snapshot-error"))
+    } catch { record("Неподдерживаемая структура цен", "snapshot-error") }
+  })
+
   const resources = new PerformanceObserver(list => {
     for (const entry of list.getEntries()) {
       if (!["fetch","xmlhttprequest"].includes(entry.initiatorType)) continue

@@ -7,11 +7,22 @@ function notify(signal, result, fields = [], paths = []) {
     detail:JSON.stringify({signal,result,fields,paths})
   }))
 }
-function inspect(signal, data, text) {
+function inspect(signal, data, text, status) {
   if (!enabled) return
   try {
     if (text && data.length > limit) return notify(signal,"large")
     const root = text ? JSON.parse(data) : data
+    // Values are restricted to observed posting structures and successful responses.
+    const source = signal === "Entity/full-info" ? "full-info" : "orders"
+    if (status >= 200 && status < 300 &&
+        (source === "full-info" || location.pathname === "/orders" || location.pathname.startsWith("/orders/"))) {
+      const extracted = pvzExtractSnapshots(root,source)
+      if (extracted.rows.length || extracted.rejected) {
+        let detail = JSON.stringify({source,signal,status,...extracted})
+        if (detail.length > 100000) detail = JSON.stringify({source,signal,status,rows:[],rejected:1})
+        window.dispatchEvent(new CustomEvent("pvz10-snapshot", {detail}))
+      }
+    }
     const found = new Set(), paths = new Set()
     let budget = 12000
     function walk(value, depth, path = "$") {
@@ -55,7 +66,7 @@ async function examine(response) {
       }
       text += decoder.decode(value,{stream:true})
     }
-    inspect(signal,text+decoder.decode(),true)
+    inspect(signal,text+decoder.decode(),true,response.status)
   } catch { notify(signal,"invalid") }
 }
 const originalFetch = window.fetch
@@ -71,8 +82,8 @@ function loaded() {
   try {
     if (!jsonType(this.getResponseHeader("content-type"))) return notify(signal,"skip")
     if (Number(this.getResponseHeader("content-length")) > limit) return notify(signal,"large")
-    if (this.responseType === "json") inspect(signal,this.response,false)
-    else if (!this.responseType || this.responseType === "text") inspect(signal,this.responseText,true)
+    if (this.responseType === "json") inspect(signal,this.response,false,this.status)
+    else if (!this.responseType || this.responseType === "text") inspect(signal,this.responseText,true,this.status)
     else notify(signal,"skip")
   } catch { notify(signal,"invalid") }
 }

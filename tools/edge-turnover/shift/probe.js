@@ -19,6 +19,62 @@ function operation(raw) {
 }
 
 const knownFields = ["originalPostingId","originalPostingNumber","originalOrderId","originalExemplarId","returnPostingId","returnReasonId","returnStatus","returnItems","returnRequestId","refusalReasonId","rejectedItems","giveoutId","giveoutStatus","givenOutAt","isRefused","isRefunded","isReturnedToSeller","acceptedAt","product","skuInfo","vendorId","pricesInfo","money","units","nanos","logV2","totalCount","exemplarName","productName","skuId","offerId","sellerId","articleType","statusGroup","paymentType","paymentStatus","totalAmount","unitPrice","declaredValue","declaredPrice","totalCost","discount","discountedPrice","currency","value","balance","refundAmount","returnId","returnNumber","isIssued","isGivenOut","isCancelled","isAccepted","isPartial","returnedAt","issuedAt","operationId","data","result","payload","entries","items","products","goods","orders","order","postings","posting","article","articles","contents","exemplars","exemplar","giveout","giveOut","returns","prices","priceInfo","orderId","orderNumber","postingId","postingNumber","exemplarId","id","sku","productId","articleId","price","priceInCurrency","estimatedPrice","estimatedValue","amount","cost","totalPrice","paymentAmount","currencyCode","isReturned","isRejected","status","statusName","operationType","moment","quantity","exemplarCount","returnAmount","paidAmount","priceBeforeDiscount","priceAfterDiscount","itemPrice","totalPriceInCurrency","priceInKopecks","amountInCurrency","estimatedCost","compensationAmount"]
+// Shared, bounded allowlist. No names, barcodes, customer data or request bodies.
+function pvzSnapshotId(value) {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return String(value)
+  if (typeof value === "string" && /^[1-9][0-9]{0,15}$/.test(value) && Number.isSafeInteger(Number(value))) return value
+  throw Error("Invalid identifier")
+}
+function pvzMoney(row) {
+  if (!row || row.currencyCode !== "RUB" || typeof row.price !== "number" ||
+      !Number.isFinite(row.price) || row.price < 0 || row.price > 1e12) throw Error("Invalid money")
+  return {price:row.price,currencyCode:"RUB"}
+}
+function pvzSnapshot(input) {
+  let budget = 1000
+  const tick = () => { if (--budget < 0) throw Error("Snapshot too large") }
+  const out = {postingId:pvzSnapshotId(input.postingId), ...pvzMoney(input)}
+  if (input.orderId !== undefined) out.orderId = pvzSnapshotId(input.orderId)
+  if (input.items !== undefined) {
+    if (!Array.isArray(input.items) || input.items.length > 100) throw Error("Too many items")
+    out.items = input.items.map(item => {
+      tick()
+      const row = {id:pvzSnapshotId(item.id),...pvzMoney(item)}
+      if (item.exemplars !== undefined) {
+        if (!Array.isArray(item.exemplars) || item.exemplars.length > 100) throw Error("Too many exemplars")
+        row.exemplars = item.exemplars.map(e=>{ tick(); return {id:pvzSnapshotId(e.id),...pvzMoney(e)} })
+          .sort((a,b)=>a.id.localeCompare(b.id))
+        if (new Set(row.exemplars.map(e=>e.id)).size !== row.exemplars.length) throw Error("Duplicate exemplar")
+      }
+      return row
+    }).sort((a,b)=>a.id.localeCompare(b.id))
+    if (new Set(out.items.map(e=>e.id)).size !== out.items.length) throw Error("Duplicate item")
+  }
+  if (input.statusGroup !== undefined) {
+    if (!["Success","Neutral","Warning","Error"].includes(input.statusGroup)) throw Error("Unknown status")
+    out.statusGroup = input.statusGroup
+  }
+  return out
+}
+function pvzExtractSnapshots(root, source) {
+  if (!root || typeof root !== "object") return {rows:[],rejected:0}
+  let candidates = []
+  if (source === "orders" && Array.isArray(root.postings)) {
+    if (root.postings.length > 100) return {rows:[],rejected:1}
+    candidates = root.postings.map(p=>p && ({postingId:p.id,orderId:p.orderId,
+      price:p.price,currencyCode:p.currencyCode,items:p.items}))
+  }
+  if (source === "full-info" && root.article?.articleType === "ArticlePosting") {
+    const a = root.article
+    candidates = [{postingId:a.id,price:a.priceInCurrency,currencyCode:a.currencyCode,statusGroup:a.statusGroup}]
+  }
+  const rows = []
+  let rejected = 0
+  for (const candidate of candidates) {
+    try { rows.push(pvzSnapshot(candidate)) } catch { rejected++ }
+  }
+  return {rows,rejected}
+}
 // MAIN world. No persistent data or network requests. Inspect only JSON from eligible routes.
 const limit = 1024 * 1024
 let enabled = false
@@ -28,11 +84,22 @@ function notify(signal, result, fields = [], paths = []) {
     detail:JSON.stringify({signal,result,fields,paths})
   }))
 }
-function inspect(signal, data, text) {
+function inspect(signal, data, text, status) {
   if (!enabled) return
   try {
     if (text && data.length > limit) return notify(signal,"large")
     const root = text ? JSON.parse(data) : data
+    // Values are restricted to observed posting structures and successful responses.
+    const source = signal === "Entity/full-info" ? "full-info" : "orders"
+    if (status >= 200 && status < 300 &&
+        (source === "full-info" || location.pathname === "/orders" || location.pathname.startsWith("/orders/"))) {
+      const extracted = pvzExtractSnapshots(root,source)
+      if (extracted.rows.length || extracted.rejected) {
+        let detail = JSON.stringify({source,signal,status,...extracted})
+        if (detail.length > 100000) detail = JSON.stringify({source,signal,status,rows:[],rejected:1})
+        window.dispatchEvent(new CustomEvent("pvz10-snapshot", {detail}))
+      }
+    }
     const found = new Set(), paths = new Set()
     let budget = 12000
     function walk(value, depth, path = "$") {
@@ -76,7 +143,7 @@ async function examine(response) {
       }
       text += decoder.decode(value,{stream:true})
     }
-    inspect(signal,text+decoder.decode(),true)
+    inspect(signal,text+decoder.decode(),true,response.status)
   } catch { notify(signal,"invalid") }
 }
 const originalFetch = window.fetch
@@ -92,8 +159,8 @@ function loaded() {
   try {
     if (!jsonType(this.getResponseHeader("content-type"))) return notify(signal,"skip")
     if (Number(this.getResponseHeader("content-length")) > limit) return notify(signal,"large")
-    if (this.responseType === "json") inspect(signal,this.response,false)
-    else if (!this.responseType || this.responseType === "text") inspect(signal,this.responseText,true)
+    if (this.responseType === "json") inspect(signal,this.response,false,this.status)
+    else if (!this.responseType || this.responseType === "text") inspect(signal,this.responseText,true,this.status)
     else notify(signal,"skip")
   } catch { notify(signal,"invalid") }
 }

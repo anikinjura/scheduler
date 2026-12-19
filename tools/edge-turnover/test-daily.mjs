@@ -35,12 +35,15 @@ state = "complete"
 db["event-2"] = {at:new Date(t+60000).toISOString()}
 await run(t+600000)
 assert.equal(files.length,1)
+db["event-snapshot-test"] = {kind:"snapshot",at:new Date(t+120000).toISOString(),accounting:"unconfirmed",snapshot:{postingId:"123",price:240,currencyCode:"RUB"}}
 await run(t+day)
-assert.equal(files[1].events.length,2)
+assert.equal(files[1].version,10)
+assert.equal(files[1].events.length,3)
+assert.equal(files[1].events.find(e=>e.kind==="snapshot").snapshot.price,240)
 state = "interrupted"
 await run(t+8*day)
 assert.ok(db["event-1"])
 assert.equal(files.length,3)
 state = "complete"
 await run(t+8*day)
-assert.ok(!db["event-1"] && !db["event-2"])
+assert.ok(!db["event-1"] && !db["event-2"] && !db["event-snapshot-test"])
