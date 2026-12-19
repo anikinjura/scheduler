@@ -28,6 +28,12 @@ const ext=require('node:path').join(__dirname,'shift')
  assert.equal(schemas.length,4)
  assert.equal(new Set(schemas.map(e=>e.tab)).size,2)
  for(const e of schemas) assert.deepEqual(e.fields,['items','paymentAmount','postingId','priceInCurrency'])
+ for (const e of schemas) {
+   assert.ok(e.paths.includes('$.items[].priceInCurrency number'))
+   assert.ok(e.paths.includes('$.items[].postingId number'))
+   assert.ok(e.paths.includes('$.paymentAmount number'))
+   assert.ok(!e.paths.some(p=>p.includes('customer') || p.includes('privateKey')))
+ }
  assert.equal(events.filter(e=>e.kind==='http').length,4)
  assert.doesNotMatch(JSON.stringify(events),/privateKey|privateValue|209\.61|1234567|login/)
  await w.evaluate(()=>chrome.storage.local.set({paused:true}))

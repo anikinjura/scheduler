@@ -49,7 +49,7 @@ function shiftStats(events) {
     }
     previous.set(scope, {at:e.at,current})
   }
-  const coverage = {}, candidates = {}
+  const coverage = {}, candidates = {}, structures = {}
   for (const e of events) {
     if (!["schema","http","timing"].includes(e.kind)) continue
     const key = e.area + " · " + e.signal
@@ -58,10 +58,14 @@ function shiftStats(events) {
     if (e.kind !== "schema") continue
     const outcome = "result/" + e.result
     row[outcome] = (row[outcome] || 0) + 1
+    for (const path of e.paths || []) {
+      const field = key + " · " + path
+      structures[field] = (structures[field] || 0) + 1
+    }
     for (const name of e.fields) {
       const field = key + " · " + name
       candidates[field] = (candidates[field] || 0) + 1
     }
   }
-  return {http, transitions, coverage, candidates}
+  return {http, transitions, coverage, candidates, structures}
 }

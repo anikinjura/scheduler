@@ -2,9 +2,9 @@
 const limit = 1024 * 1024
 let enabled = false
 window.addEventListener("pvz8-mode", e => { enabled = e.detail === true })
-function notify(signal, result, fields = []) {
+function notify(signal, result, fields = [], paths = []) {
   if (enabled) window.dispatchEvent(new CustomEvent("pvz8-schema", {
-    detail:JSON.stringify({signal,result,fields})
+    detail:JSON.stringify({signal,result,fields,paths})
   }))
 }
 function inspect(signal, data, text) {
@@ -12,20 +12,26 @@ function inspect(signal, data, text) {
   try {
     if (text && data.length > limit) return notify(signal,"large")
     const root = text ? JSON.parse(data) : data
-    const found = new Set()
+    const found = new Set(), paths = new Set()
     let budget = 12000
-    function walk(value, depth) {
+    function walk(value, depth, path = "$") {
       if (--budget < 0 || depth > 16) return false
+      const type = value === null ? "null" : Array.isArray(value) ? "array" : typeof value
+      if (path !== "$" && !path.endsWith(".*")) {
+        paths.add(path + " " + type)
+        if (paths.size > 200) { paths.delete(path + " " + type); return false }
+      }
       if (!value || typeof value !== "object") return true
       for (const key of Object.keys(value)) {
         if (/customer|recipient|phone|address|passport|token|password|cookie|login|user|client|contact|auth|secret/i.test(key)) continue
         if (knownFields.includes(key)) found.add(key)
-        if (!walk(value[key],depth+1)) return false
+        const next = Array.isArray(value) ? path + "[]" : path + "." + (knownFields.includes(key) ? key : "*")
+        if (!walk(value[key],depth+1,next)) return false
       }
       return true
     }
     const complete = walk(root,0)
-    notify(signal,complete ? "ok" : "partial",[...found].sort())
+    notify(signal,complete ? "ok" : "partial",[...found].sort(),[...paths].sort())
   } catch { notify(signal,"invalid") }
 }
 const jsonType = type => /^application\/(?:[\w.-]+\+)?json\s*(?:;|$)/i.test(type || "")

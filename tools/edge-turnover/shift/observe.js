@@ -53,9 +53,9 @@
 
   // Page events are untrusted. Reconstruct only fixed labels, never copy payloads.
   window.addEventListener("pvz8-schema", event => {
-    if (!active || typeof event.detail !== "string" || event.detail.length > 5000) return
+    if (!active || typeof event.detail !== "string" || event.detail.length > 100000) return
     try {
-      const {signal,result,fields} = JSON.parse(event.detail)
+      const {signal,result,fields,paths} = JSON.parse(event.detail)
       if (typeof signal !== "string" || !["ok","partial","skip","large","invalid"].includes(result)) return
       if (!["Entity/full-info","give_out/logV2"].includes(signal)) {
         const [family,...parts] = signal.split("/")
@@ -64,7 +64,14 @@
           (/^[a-z]+$/.test(part) && operation("https://turbo-pvz.ozon.ru/api2/"+part)?.endsWith("/"+part)))) return
       }
       if (!Array.isArray(fields) || fields.length > knownFields.length || !fields.every(k=>knownFields.includes(k))) return
-      record(signal,"schema",{result,fields:[...new Set(fields)]})
+      if (!Array.isArray(paths) || paths.length > 200 || !paths.every(row => {
+        if (typeof row !== "string" || row.length > 1500) return false
+        const [path,type,...rest] = row.split(" ")
+        if (rest.length || !["object","array","number","string","boolean","null"].includes(type)) return false
+        if (!/^\$(?:\[\]|\.(?:[A-Za-z]+|\*)){1,17}$/.test(path)) return false
+        return path.replace(/\[\]/g,"").split(".").slice(1).every(k=>k==="*" || knownFields.includes(k))
+      })) return
+      record(signal,"schema",{result,fields:[...new Set(fields)],paths:[...new Set(paths)]})
     } catch { /* malformed page event */ }
   })
 
