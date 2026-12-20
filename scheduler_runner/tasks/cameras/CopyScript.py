@@ -21,7 +21,7 @@ from scheduler_runner.tasks.cameras.config.scripts.copy_config import SCRIPT_CON
 from scheduler_runner.utils.filesystem import FileSystemUtils, call_with_timeout, copy_recent_files
 from scheduler_runner.utils.logging import configure_logger, TRACE_LEVEL
 from scheduler_runner.utils.notifications import send_notification
-from scheduler_runner.utils.system import SystemUtils
+from scheduler_runner.utils.system import SystemUtils, shutdown_blocked_in_test
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -94,6 +94,8 @@ def send_failure_notification(reason: str, logger: logging.Logger) -> bool:
 
 
 def shutdown_computer(args: argparse.Namespace, logger: logging.Logger) -> None:
+    if shutdown_blocked_in_test(logger):
+        return
     if isinstance(args.shutdown, int):
         if not args.no_shutdown_delay:
             logger.info("Пауза перед выключением: %d минут", args.shutdown)

@@ -32,6 +32,16 @@ import subprocess
 import logging
 import sys
 
+def shutdown_blocked_in_test(logger: logging.Logger) -> bool:
+    # Resolve mode at the side-effect boundary, not from task arguments.
+    from config.base_config import ENV_MODE
+
+    if ENV_MODE == "test":
+        logger.info("SHUTDOWN_BLOCKED: выключение компьютера отключено (ENV_MODE=test)")
+        return True
+    return False
+
+
 class SystemUtils:
     """
     Системные утилиты для выполнения операций, связанных с управлением системой.
@@ -143,6 +153,9 @@ class SystemUtils:
             - Linux/Unix/macOS: shutdown -h +1 (через 1 минуту, возможно с sudo)
             - Если недостаточно прав или команда не поддерживается — логируется ошибка.
         """
+        if shutdown_blocked_in_test(logger):
+            return False
+
         try:
             if sys.platform.startswith("win"):
                 command = ["shutdown", "/s", "/t", "60"]  # 60 секунд вместо 0
