@@ -14,7 +14,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def validate_url(url, *, route="/ingest"):
     if type(url) is not str:
         raise ValueError("use exact loopback lab HTTPS endpoint")
-    if route not in ("/ingest", "/camera/ingest", "/edge/ingest"):
+    if route not in ("/ingest", "/camera/ingest", "/edge/ingest", "/operations/cloud/ingest"):
         raise ValueError("unsupported lab route")
     uri = urllib.parse.urlsplit(url)
     if (uri.scheme != "https" or uri.hostname != "127.0.0.1" or not uri.port

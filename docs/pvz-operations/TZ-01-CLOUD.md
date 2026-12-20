@@ -1,0 +1,3 @@
+# CloudMonitor: доступность облачного каталога
+
+Явный read-only вход и отдельная метрика cloudArchiveListable, не свежесть файлов и не доказательство записи. Нет legacy retries/alerts/JSON. Test только под временным root, таймаут с подменой; production локально и без сети. Сигналы available/missing/access_error/timeout, восстановление — новый available после перехода. Profile map меняется только для новых событий, первая запись/переход/heartbeat; одна SQLite и lease per stream, неизменные pending. TLS только 127.0.0.1 и отдельный URL, ACK только после SQLite commit. Приёмка: lifecycle, heartbeat, version switch, ACK lost/replay, binding/production guards и неизменный legacy.
