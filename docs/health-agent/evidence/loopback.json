@@ -1,0 +1,52 @@
+{
+  "acknowledged": 3,
+  "first_message": {
+    "agentCode": "lab-agent",
+    "deviceCode": "lab-host",
+    "messageId": "9c9d1664-78a0-4895-886b-9d5761741aa6",
+    "observedAt": "2026-12-20T22:10:22.000Z",
+    "payload": {
+      "bootAt": "2026-12-20T21:10:22.000Z",
+      "smart": [
+        {
+          "attributes": {
+            "smart_187_reported_uncorrectable": null,
+            "smart_197_pending": null,
+            "smart_198_offline_uncorrectable": null,
+            "smart_199_crc_errors": null,
+            "smart_5_reallocated": 0
+          },
+          "predictFailure": false
+        }
+      ],
+      "tasks": {
+        "camera": 267009,
+        "operator": null,
+        "system": null
+      },
+      "uptimeHours": 1,
+      "volumes": {
+        "c": {
+          "freeGb": 70,
+          "freePct": 50
+        },
+        "d": {
+          "freeGb": null,
+          "freePct": null
+        }
+      }
+    },
+    "pickupPointCode": "lab-point",
+    "reason": "sampled",
+    "revision": 1,
+    "schemaVersion": 1,
+    "stream": "windows_health"
+  },
+  "receipt": "cc3ab2b335004834adcf68e5e6d36258",
+  "unchanged_history_recorded": true,
+  "versions": [
+    1,
+    17,
+    17
+  ]
+}

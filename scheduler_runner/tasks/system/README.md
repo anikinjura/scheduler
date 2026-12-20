@@ -45,3 +45,7 @@ PYTHONPATH="$PWD" python3 tools/agent-lab/test_collectors.py "$(mktemp -d)/colle
 [Руководство полигона (DOC‑06)](../../../docs/documentation-sync/06-agent-lab.md) · [как запустить и что ожидать](../../../tools/agent-lab/IMPLEMENTATION_TEST_GUIDE.md) · [Windows-факты и фикстуры](../../../tools/agent-lab/HEALTH.md) · [проверки updater с подменами](tests/test_updater_script.py). В полигоне используются синтетические `D`/`O`, подмены PowerShell/уведомлений/таблиц и барьеры на сеть и подпроцессы. Ограниченный SMART и недоступность задачи Windows проверяются синтетикой; это не нативный прогон Windows, Edge или рабочего диска. Не запускайте updater вручную в рабочей копии ради учебного теста — даже dry-run не изолирован.
 
 [Исторический план HealthMonitor](docs/HEALTH_MONITOR_PLAN.md) и [эксплуатационный бэклог](docs/BACKLOG.md) фиксируют историю и подлежащие проверке задачи, а не состояние развёртывания на сегодня.
+
+## Явный локальный пилот состояния компьютера
+
+[Health Agent: безопасная приёмка и отдельный Windows-вход](../../../docs/health-agent/README.md). Этот пилот не зарегистрирован как задача и не заменяет штатные журналы, уведомления и публикацию HealthMonitorScript.
