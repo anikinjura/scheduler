@@ -1,6 +1,40 @@
 // Test-only durable publisher. No event-* keys are read to construct a packet.
 const SPOOL_INDEX = "edge-native-index"
 const SPOOL_PREFIX = "edge-native-packet-"
+// Storage may reorder object keys at any depth, but not array elements.
+// A missing top-level storage result is distinct from a JSON null.
+function sameStorageJSON(left,right) {
+  function jsonKeys(value,array) {
+    if (!array) {
+      const proto=Object.getPrototypeOf(value)
+      const ctor=proto && Object.getOwnPropertyDescriptor(proto,"constructor")?.value
+      if (proto!==null && (Object.getPrototypeOf(proto)!==null || typeof ctor!=="function" ||
+          ctor.name!=="Object" || ctor.prototype!==proto)) return null
+    }
+    const keys=Object.keys(value)
+    if (Reflect.ownKeys(value).length!==keys.length+(array?1:0) ||
+        (array && (keys.length!==value.length || keys.some((key,i)=>key!==String(i))))) return null
+    return keys
+  }
+  function visit(a,b,depth) {
+    if (a===null || b===null) return a===b
+    if (typeof a!==typeof b || depth>128) return false
+    if (typeof a==="number") return Number.isFinite(a) && a===b
+    if (typeof a==="string" || typeof a==="boolean") return a===b
+    if (typeof a!=="object") return false
+    const array=Array.isArray(a)
+    if (array!==Array.isArray(b)) return false
+    const ak=jsonKeys(a,array), bk=jsonKeys(b,array)
+    if (!ak || !bk || ak.length!==bk.length) return false
+    return ak.every(key=>{
+      const av=Object.getOwnPropertyDescriptor(a,key), bv=Object.getOwnPropertyDescriptor(b,key)
+      return !!bv?.enumerable && Object.hasOwn(av,"value") && Object.hasOwn(bv,"value") &&
+        visit(av.value,bv.value,depth+1)
+    })
+  }
+  return left===undefined || right===undefined ? left===right : visit(left,right,0)
+}
+
 function createEdgeSpool({local,send,clock=()=>Date.now(),limit=4000,maxBytes=3*1024*1024,
                          authorize=async()=>({general:true,prices:true}),
                          ageMs=14*86400000,alarmMax=32,waitMs=60000,deferredLimit=512,recoveryMax=16,scanMax=128,
@@ -36,7 +70,7 @@ function createEdgeSpool({local,send,clock=()=>Date.now(),limit=4000,maxBytes=3*
   const bytesOf=packet=>new TextEncoder().encode(JSON.stringify(packet)).length
   let transientCode=null
   const quotaError=error=>/\bQUOTA_BYTES\b|\bquota exceeded\b/i.test(String(error?.message||""))
-  const same=(left,right)=>JSON.stringify(left)===JSON.stringify(right)
+  const same=sameStorageJSON
   function measured(writes) {
     return Object.entries(writes).reduce((n,[k,v])=>n+bytesOf(k)-2+bytesOf(v),0)
   }
