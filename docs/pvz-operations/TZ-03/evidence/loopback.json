@@ -1,0 +1,13 @@
+{
+  "scope": "synthetic_local_files_operations_sqlite_https_loopback",
+  "database": "shared_cloud_opening_copy_queue",
+  "first_copy": {"encountered": 1, "copied": 1, "skipped": 0, "errors": 0, "countsComplete": true},
+  "wrong_route": {"sender_rejected": true, "inbox_rows": 0},
+  "first_send": {"client_state": "pending", "attempts": 1, "client_receipt": null, "inbox_rows": 1, "receiver_receipt_saved": true},
+  "second_send_after_receiver_restart": {"client_state": "acked", "attempts": 2, "inbox_rows": 1, "same_receipt": true, "same_message_id_and_bytes": true},
+  "third_send_claimed": 0,
+  "source_removed_before_retry": true,
+  "destination_unchanged_after_send": true,
+  "other_pending_rows_unchanged": 2,
+  "windows_production_and_corteza": "not_run"
+}

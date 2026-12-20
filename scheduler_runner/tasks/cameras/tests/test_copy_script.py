@@ -88,3 +88,36 @@ def test_main_multi_input_dirs(monkeypatch):
         assert (dst / "b.txt").exists()
     finally:
         cleanup_dir(root)
+
+
+@pytest.mark.parametrize("raise_telemetry", [False, True])
+def test_legacy_copy_callback_preserves_exit_notify_shutdown(raise_telemetry, monkeypatch, tmp_path):
+    source, dest = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    dest.mkdir()
+    (source / "keep.txt").write_text("fixture")
+    effects = []
+    cfg = {**CopyScript.SCRIPT_CONFIG, "SHUTDOWN_ENABLED": True, "SHUTDOWN_ON_FAILURE": True}
+    monkeypatch.setattr(CopyScript, "SCRIPT_CONFIG", cfg)
+    monkeypatch.setattr(CopyScript, "configure_logger", lambda **kw: logging.Logger("copy-legacy-test"))
+    monkeypatch.setattr(CopyScript, "send_failure_notification", lambda *_: effects.append("notify"))
+    monkeypatch.setattr(CopyScript, "shutdown_computer", lambda *_: effects.append("shutdown"))
+
+    def collect(run_id, attempt):
+        from uuid import UUID
+        assert str(UUID(run_id, version=4)) == run_id
+        effects.append(attempt.reason)
+        if raise_telemetry:
+            raise OSError("telemetry unavailable")
+
+    CopyScript.main(["--source_dir", str(source), "--dest_dir", str(dest), "--shutdown", "1"],
+                    result_callback=collect)
+    assert (dest / "keep.txt").read_text() == "fixture"
+    assert effects == ["copied", "shutdown"]
+
+    effects.clear()
+    with pytest.raises(SystemExit) as exc:
+        CopyScript.main(["--source_dir", str(source / "absent"), "--dest_dir", str(dest), "--shutdown", "1"],
+                        result_callback=collect)
+    assert exc.value.code == 1
+    assert effects == ["source_unavailable", "notify", "shutdown"]

@@ -15,16 +15,16 @@ import argparse
 import logging
 import sys
 import time
-from pathlib import Path
 
 from scheduler_runner.tasks.cameras.config.scripts.copy_config import SCRIPT_CONFIG, SCHEDULE
+from scheduler_runner.tasks.cameras.copy_attempt import CopyFailure, count_files_within_days, run_attempt
 from scheduler_runner.utils.filesystem import FileSystemUtils, call_with_timeout, copy_recent_files
 from scheduler_runner.utils.logging import configure_logger, TRACE_LEVEL
 from scheduler_runner.utils.notifications import send_notification
 from scheduler_runner.utils.system import SystemUtils, shutdown_blocked_in_test
 
 
-def parse_arguments() -> argparse.Namespace:
+def parse_arguments(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Система копирования файлов по возрасту",
         epilog="Пример: python -m scheduler_runner.tasks.cameras.CopyScript --max_age_days 3 --source_dir D:/input --dest_dir D:/output --shutdown 60",
@@ -45,28 +45,7 @@ def parse_arguments() -> argparse.Namespace:
         help="Выключить компьютер после копирования (минуты задержки перед выключением)",
     )
     parser.add_argument("--no-shutdown-delay", action="store_true", help="Отключить паузу перед выключением")
-    return parser.parse_args()
-
-
-def count_files_within_days(directory: Path, days: int) -> int:
-    import os
-    from datetime import datetime, timedelta
-
-    count = 0
-    threshold_time = datetime.now() - timedelta(days=days)
-    for root, _, files in os.walk(directory):
-        for file in files:
-            file_path = Path(root) / file
-            try:
-                if datetime.fromtimestamp(file_path.stat().st_mtime) >= threshold_time:
-                    count += 1
-            except Exception:
-                continue
-    return count
-
-
-class CopyFailure(Exception):
-    """Копирование не выполнено по понятной причине; текст — для уведомления."""
+    return parser.parse_args(argv)
 
 
 def send_failure_notification(reason: str, logger: logging.Logger) -> bool:
@@ -110,8 +89,15 @@ def shutdown_computer(args: argparse.Namespace, logger: logging.Logger) -> None:
         logger.warning("Не удалось инициировать выключение компьютера")
 
 
-def main() -> None:
-    args = parse_arguments()
+def main(argv=None, *, result_callback=None) -> None:
+    args = parse_arguments(argv) if argv is not None else parse_arguments()
+    run_id = None
+    if result_callback is not None:
+        from uuid import uuid4
+        try:
+            run_id = str(uuid4())
+        except Exception:
+            result_callback = None
 
     max_age_days = args.max_age_days if args.max_age_days is not None else SCRIPT_CONFIG["MAX_AGE_DAYS"]
     conflict_mode = args.conflict_mode if args.conflict_mode is not None else SCRIPT_CONFIG["ON_CONFLICT"]
@@ -131,66 +117,18 @@ def main() -> None:
 
     shutdown_enabled = SCRIPT_CONFIG.get("SHUTDOWN_ENABLED", True)
     dest_timeout = SCRIPT_CONFIG.get("DEST_CHECK_TIMEOUT_SECONDS", 60)
-    failure = None
-    should_shutdown = False
-
-    try:
-        source_dirs = []
-        for input_dir in input_dirs:
-            validated = FileSystemUtils.validate_readable_path(Path(input_dir))
-            if not validated:
-                raise CopyFailure(f"исходная директория недоступна для чтения: {input_dir}")
-            source_dirs.append(validated)
-
-        finished, dest_dir = call_with_timeout(FileSystemUtils.validate_writable_path, dest_timeout, Path(output_dir))
-        if not finished:
-            raise CopyFailure(f"хранилище {output_dir} не отвечает дольше {dest_timeout} с (зависло)")
-        if not dest_dir:
-            raise CopyFailure(f"целевая директория недоступна для записи: {output_dir}")
-
-        logger.info("Старт копирования: %s -> %s (порог: %s дней)", ", ".join([str(p) for p in source_dirs]), dest_dir, max_age_days)
-
-        files_to_copy = sum(count_files_within_days(source_dir, max_age_days) for source_dir in source_dirs)
-        logger.info("Обнаружено %s файлов, подходящих под критерии копирования", files_to_copy)
-
-        shutdown_if_no_files = SCRIPT_CONFIG.get("SHUTDOWN_IF_NO_FILES", False)
-
-        copied_files = 0
-        skipped_files = 0
-        errors = 0
-
-        if files_to_copy == 0:
-            logger.warning("Нет файлов для копирования по указанным критериям")
-            should_shutdown = shutdown_enabled and shutdown_if_no_files
-        else:
-            for source_dir in source_dirs:
-                logger.info("Копирование из источника: %s", source_dir)
-                file_result = copy_recent_files(
-                    src=source_dir,
-                    dst=dest_dir,
-                    days_threshold=max_age_days,
-                    conflict_mode=conflict_mode,
-                    logger=logger,
-                )
-                copied_files += file_result.get("CopiedFiles", 0)
-                skipped_files += file_result.get("SkippedFiles", 0)
-                errors += file_result.get("FileCopyingErrors", 0)
-
-            logger.info("Файлов скопировано: %d, пропущено: %d, ошибок: %d", copied_files, skipped_files, errors)
-            should_shutdown = shutdown_enabled and ((copied_files > 0 or skipped_files > 0) or shutdown_if_no_files)
-            # Ошибки по отдельным файлам — тоже сбой: 144, 10.10.2026 «Диск-О:» отключился посреди копирования,
-            # 12139 из 14715 файлов не скопированы, а задача считалась успешной и молчала
-            if errors:
-                failure = (f"не скопировано {errors} из {files_to_copy} файлов (скопировано {copied_files}, "
-                           f"уже были {skipped_files}) — хранилище недоступно или отключилось во время копирования")
-                logger.error("Копирование выполнено с ошибками: %s", failure)
-
-    except CopyFailure as e:
-        logger.critical("Копирование не выполнено: %s", e)
-        failure = str(e)
-    except Exception as e:
-        logger.critical("Критическая ошибка: %s", str(e), exc_info=True)
-        failure = f"ошибка {type(e).__name__}: {e}"
+    attempt, failure, should_shutdown = run_attempt(
+        input_dirs, output_dir, max_age_days=max_age_days, conflict_mode=conflict_mode,
+        logger=logger, shutdown_enabled=shutdown_enabled,
+        shutdown_if_no_files=SCRIPT_CONFIG.get("SHUTDOWN_IF_NO_FILES", False),
+        dest_timeout=dest_timeout, fs=FileSystemUtils, timeout=call_with_timeout,
+        count=count_files_within_days, copier=copy_recent_files,
+    )
+    if result_callback is not None:
+        try:
+            result_callback(run_id, attempt)
+        except Exception:
+            logger.warning("Локальная телеметрия копирования не записана")
 
     # Сначала уведомление, потом выключение (пауза перед ним — минуты)
     if failure:

@@ -1,0 +1,1 @@
+{"stream":"copy_result","schemaVersion":2,"fields":{"runId":"attemptId","encountered":"matched","copied":"written","skipped":"alreadyPresent","errors":"fileErrors","countsComplete":"countersComplete"}}

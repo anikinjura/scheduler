@@ -113,23 +113,60 @@ class OperationsStore:
                        c.millis(observed)-c.millis(latest["published"]) >= heartbeat_ms)
             revision = (latest["revision"] if latest else 0)+int(publish)
             if publish:
-                if db.execute("""SELECT count(*) FROM outbox WHERE stream=? AND device=?
-                                 AND state IN ('pending','leased')""",self.scope).fetchone()[0] >= 10000:
-                    raise ValueError("operations queue full")
-                _,_,agent,point = self.binding
-                mid = str(uuid4())
-                msg = c.validate(self.stream, dict(schemaVersion=version,stream=self.scope[0],
-                    messageId=mid,agentCode=agent,pickupPointCode=point,deviceCode=self.device,
-                    revision=revision,observedAt=observed,reason=reason,
-                    payload={wire:reading[key] for key, wire in profile["fields"].items()}), {version:profile})
-                encoded = c.canonical(msg)
-                if len(encoded)>16*1024:
-                    raise ValueError("operations payload too large")
-                db.execute("""INSERT INTO outbox(stream,device,message_id,payload,revision,queued,retry)
-                              VALUES(?,?,?,?,?,?,?)""",(*self.scope,mid,encoded,revision,now_ms,now_ms))
+                self._enqueue(db, reading, reason, observed, profile, now_ms, revision, str(uuid4()))
             db.execute("INSERT OR REPLACE INTO latest VALUES(?,?,?,?,?,?)",
                        (*self.scope,observed,signature,revision,observed if publish else latest["published"]))
             return "recorded" if publish else "unchanged"
+
+    def record_copy_attempt(self, reading, reason, observed, profile, *, now_ms):
+        """One completion = one durable UUID outbox event regardless of timestamp order."""
+        from .copy_result import COPY
+
+        if self.stream != COPY:
+            raise ValueError("copy result scope required")
+        self.stream.validate_reading(reason, reading)
+        if c.millis(observed)>now_ms+30_000:
+            raise ValueError("invalid completion time")
+        mid = reading["runId"]
+        with self._write() as db:
+            row, pb = self._map(db, profile)
+            existing = db.execute("SELECT stream,device,payload FROM outbox WHERE message_id=?", (mid,)).fetchone()
+            if existing is not None:
+                if tuple(existing)[:2] != self.scope:
+                    raise ValueError("copy attempt identity conflict")
+                prior = c.strict_json(existing["payload"])
+                saved_profile = db.execute("SELECT map FROM profiles WHERE stream=? AND version=?",
+                                          (self.scope[0],prior["schemaVersion"])).fetchone()
+                if saved_profile is None:
+                    raise ValueError("missing copy profile")
+                mapping = c.profile(self.stream,c.strict_json(saved_profile[0]))["fields"]
+                if (prior["observedAt"] != observed or prior["reason"] != reason or
+                        prior["payload"] != {wire: reading[key] for key, wire in mapping.items()}):
+                    raise ValueError("copy attempt identity conflict")
+                return "duplicate"
+            version=profile["schemaVersion"]
+            if not row:
+                db.execute("INSERT INTO profiles VALUES(?,?,?)",(self.scope[0],version,pb))
+            revision=db.execute("SELECT coalesce(max(revision),0)+1 FROM outbox WHERE stream=? AND device=?",
+                                self.scope).fetchone()[0]
+            self._enqueue(db,reading,reason,observed,profile,now_ms,revision,mid)
+            return "recorded"
+
+    def _enqueue(self, db, reading, reason, observed, profile, now_ms, revision, mid):
+        version = profile["schemaVersion"]
+        if db.execute("""SELECT count(*) FROM outbox WHERE stream=? AND device=?
+                         AND state IN ('pending','leased')""",self.scope).fetchone()[0] >= 10000:
+            raise ValueError("operations queue full")
+        _,_,agent,point = self.binding
+        msg = c.validate(self.stream, dict(schemaVersion=version,stream=self.scope[0],
+            messageId=mid,agentCode=agent,pickupPointCode=point,deviceCode=self.device,
+            revision=revision,observedAt=observed,reason=reason,
+            payload={wire:reading[key] for key, wire in profile["fields"].items()}), {version:profile})
+        encoded = c.canonical(msg)
+        if len(encoded)>16*1024:
+            raise ValueError("operations payload too large")
+        db.execute("""INSERT INTO outbox(stream,device,message_id,payload,revision,queued,retry)
+                      VALUES(?,?,?,?,?,?,?)""",(*self.scope,mid,encoded,revision,now_ms,now_ms))
 
     def claim(self, now_ms, limit, lease_ms, max_bytes=65536):
         result = []
