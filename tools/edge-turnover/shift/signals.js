@@ -87,6 +87,8 @@ async function readShiftJournal() {
   return {...Object.fromEntries(Object.entries(session).filter(([k])=>k.startsWith("event-"))),...local}
 }
 async function removeShiftEvents(keys) {
-  await chrome.storage.local.remove(keys)
-  if (chrome.storage.session) await chrome.storage.session.remove(keys)
+  const allowed=typeof edgeSpool==="undefined" ? keys : await edgeSpool.pruneJournal(keys)
+  if (typeof edgeSpool==="undefined") await chrome.storage.local.remove(allowed)
+  if (chrome.storage.session) await chrome.storage.session.remove(allowed)
+  return allowed
 }
