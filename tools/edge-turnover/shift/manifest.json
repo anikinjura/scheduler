@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ПВЗ · Диагностика смены",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "background": {
     "service_worker": "worker.js"
   },

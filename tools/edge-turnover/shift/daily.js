@@ -4,7 +4,7 @@ const moscow = time => new Date(time + 3 * 3600000).toISOString()
 const dayOf = time => moscow(time).slice(0,10)
 
 async function exportDays(now = Date.now()) {
-  const snapshot = await local.get(null)
+  const snapshot = await readShiftJournal()
   const today = dayOf(now)
   const cutoff = dayOf(now - 7 * dayMs)
   const days = new Map()
@@ -20,7 +20,7 @@ async function exportDays(now = Date.now()) {
       String(x.page).localeCompare(String(y.page)) || x.sequence - y.sequence || a.localeCompare(b))
     const events = rows.map(([,event]) => event)
     const marker = "export-" + day
-    const json = JSON.stringify({version:10,stats:shiftStats(events), day, timezone:"Europe/Moscow", events})
+    const json = JSON.stringify({version:11,stats:shiftStats(events), day, timezone:"Europe/Moscow", events})
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
       new TextEncoder().encode(json)))).join("-")
     let state = snapshot[marker]
@@ -34,7 +34,7 @@ async function exportDays(now = Date.now()) {
     }
     if (state?.complete && day === today) continue
     if (state?.complete && state.hash === hash) {
-      if (day <= cutoff) await local.remove([...rows.map(([key]) => key), marker])
+      if (day <= cutoff) await removeShiftEvents([...rows.map(([key]) => key), marker])
       continue
     }
     const filename = "PVZ-Diagnostics/pvz-shift-" + day + ".json"

@@ -19,7 +19,7 @@ function inspect(signal, data, text, status) {
       const extracted = pvzExtractSnapshots(root,source)
       if (extracted.rows.length || extracted.rejected) {
         let detail = JSON.stringify({source,signal,status,...extracted})
-        if (detail.length > 100000) detail = JSON.stringify({source,signal,status,rows:[],rejected:1})
+        if (detail.length > 100000) detail = JSON.stringify({source,signal,status,rows:[],detected:extracted.detected,rejected:extracted.detected,reasons:{"message-limit":extracted.detected}})
         window.dispatchEvent(new CustomEvent("pvz10-snapshot", {detail}))
       }
     }

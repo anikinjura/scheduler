@@ -67,5 +67,26 @@ function shiftStats(events) {
       candidates[field] = (candidates[field] || 0) + 1
     }
   }
-  return {http, transitions, coverage, candidates, structures}
+  const capture = {batches:0,detected:0,saved:0,duplicates:0,rejected:0,failed:0,skipped:0,partial:0,retriedBatches:0,reasons:{},partialReasons:{}}
+  for (const e of events) {
+    if (e.kind !== "snapshot-batch") continue
+    capture.batches++
+    for (const k of ["detected","saved","duplicates","rejected","failed","skipped","partial"]) capture[k] += e[k] || 0
+    if (e.attempts > 1) capture.retriedBatches++
+    for (const k of ["reasons","partialReasons"]) for (const [reason,n] of Object.entries(e[k] || {}))
+      capture[k][reason] = (capture[k][reason] || 0) + n
+  }
+  return {http, transitions, coverage, candidates, structures, capture}
+}
+
+
+// Failure receipts use session storage when local writes fail. Local success wins.
+async function readShiftJournal() {
+  const local = await chrome.storage.local.get(null)
+  const session = chrome.storage.session ? await chrome.storage.session.get(null) : {}
+  return {...Object.fromEntries(Object.entries(session).filter(([k])=>k.startsWith("event-"))),...local}
+}
+async function removeShiftEvents(keys) {
+  await chrome.storage.local.remove(keys)
+  if (chrome.storage.session) await chrome.storage.session.remove(keys)
 }
