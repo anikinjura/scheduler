@@ -108,7 +108,7 @@ class Inbox:
 
 class Receiver:
     def __init__(self, inbox, credentials, agents, assignments, now=clock,
-                 max_age_ms=2*86400000, future_ms=30000):
+                 max_age_ms=2*86400000, future_ms=30000, decode=None):
         # credentials {secret: agentCode}; agents {agentCode: (pickupPointCode, active)};
         # assignments contains exact (agentCode, pickupPointCode, deviceCode, metricCode, source) tuples.
         if not credentials or any(not isinstance(secret,str) or not re.fullmatch(r"[A-Za-z0-9._~-]{16,256}",secret) for secret in credentials):
@@ -118,6 +118,7 @@ class Receiver:
         self.agents=dict(agents)
         self.assignments=frozenset(assignments)
         self.max_age_ms,self.future_ms=max_age_ms,future_ms
+        self.decode = decode
 
     def principal(self, authorization):
         if not isinstance(authorization,str) or len(authorization)>263 or not authorization.startswith("Bearer "):
@@ -153,9 +154,13 @@ class Receiver:
         for doc,mid in zip(messages,ids):
             reason=None
             try:
-                validate_message(doc)
-            except ValueError:
-                reason="INVALID_CONTRACT"
+                if self.decode is None:
+                    validate_message(doc)
+                    observed = millis(doc["observedAt"])
+                else:
+                    observed = self.decode(doc)
+            except ValueError as exc:
+                reason = "unsupported_schema" if self.decode and str(exc) == "unsupported_schema" else "INVALID_CONTRACT"
             if reason is None:
                 if doc["agentCode"]!=agent:
                     reason="AGENT_MISMATCH"
@@ -163,10 +168,8 @@ class Receiver:
                     reason="SITE_MISMATCH"
                 elif tuple(doc[k] for k in ("agentCode","pickupPointCode","deviceCode","metricCode","source")) not in self.assignments:
                     reason="ASSIGNMENT_MISSING"
-                else:
-                    observed=millis(doc["observedAt"])
-                    if not now-self.max_age_ms<=observed<=now+self.future_ms:
-                        reason="OBSERVATION_TIME"
+                elif not now-self.max_age_ms <= observed <= now+self.future_ms:
+                    reason="OBSERVATION_TIME"
             if reason:
                 receipts.append({"messageId":mid,"status":"rejected","code":reason})
             else:
@@ -176,14 +179,14 @@ class Receiver:
                     receipts.append({"messageId":mid,"status":"retry","code":"INBOX_UNAVAILABLE"})
         return 200,{"receipts":receipts}
 
-def serve(receiver, *, tls_context, host="127.0.0.1", port=0):
+def serve(receiver, *, tls_context, host="127.0.0.1", port=0, route="/ingest"):
     """Return a server for the caller to run; requires private loopback TLS."""
-    if host!="127.0.0.1" or tls_context is None:
+    if host!="127.0.0.1" or tls_context is None or route not in ("/ingest", "/camera/ingest"):
         raise ValueError("lab requires IPv4 loopback HTTPS")
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             self.connection.settimeout(4)
-            if self.path!="/ingest":
+            if self.path!=route:
                 status,result=404,{"code":"NOT_FOUND"}
             elif self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length",[]))!=1:
                 status,result=400,{"code":"LENGTH_REQUIRED"}

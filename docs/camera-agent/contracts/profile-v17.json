@@ -1,0 +1,1 @@
+{"schemaVersion":17,"fields":{"value":"reading.usable","quality":"reading.grade","reason":"reading.cause","observedAt":"time.measured","validUntil":"time.expires","evidenceAt":"time.fileModified"}}

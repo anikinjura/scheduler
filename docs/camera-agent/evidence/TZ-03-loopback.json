@@ -1,0 +1,61 @@
+{
+  "acknowledged_rows": 6,
+  "duplicate_rows": 0,
+  "durable_receipts": [
+    {
+      "messageId": "26299a77-f374-4130-b27c-9a090c4216b6",
+      "receiptId": "5ce0b6817a5b4822b9c01b06e0ad8d2b"
+    },
+    {
+      "messageId": "70f0f23b-3881-4930-8140-53573a3c07e3",
+      "receiptId": "43cc4bb4f39343fda50b2e765d54a146"
+    }
+  ],
+  "first_wire_envelopes": [
+    {
+      "agentCode": "lab-agent",
+      "deviceCode": "lab-unv",
+      "entityKey": "lab-agent:lab-point:lab-unv:cameraRecordingFresh:local_archive",
+      "evidenceAt": "2026-12-21T00:05:00.000Z",
+      "messageId": "26299a77-f374-4130-b27c-9a090c4216b6",
+      "metricCode": "cameraRecordingFresh",
+      "observedAt": "2026-12-21T00:05:00.000Z",
+      "pickupPointCode": "lab-point",
+      "quality": "good",
+      "reason": "fresh",
+      "revision": 1,
+      "schemaVersion": 1,
+      "source": "local_archive",
+      "stream": "technical_state",
+      "validUntil": "2026-12-21T00:10:00.000Z",
+      "value": true
+    },
+    {
+      "agentCode": "lab-agent",
+      "deviceCode": "lab-mi",
+      "entityKey": "lab-agent:lab-point:lab-mi:cameraRecordingFresh:local_archive",
+      "evidenceAt": "2026-12-21T00:05:00.000Z",
+      "messageId": "70f0f23b-3881-4930-8140-53573a3c07e3",
+      "metricCode": "cameraRecordingFresh",
+      "observedAt": "2026-12-21T00:05:00.000Z",
+      "pickupPointCode": "lab-point",
+      "quality": "good",
+      "reason": "fresh",
+      "revision": 1,
+      "schemaVersion": 1,
+      "source": "local_archive",
+      "stream": "technical_state",
+      "validUntil": "2026-12-21T00:10:00.000Z",
+      "value": true
+    }
+  ],
+  "scenario": "unv+xiaomi temporary file roots",
+  "states": [
+    "fresh",
+    "stale",
+    "missing",
+    "unknown",
+    "recovery"
+  ],
+  "timeout": "discarded_partial_scan"
+}

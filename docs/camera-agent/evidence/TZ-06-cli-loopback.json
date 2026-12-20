@@ -1,0 +1,28 @@
+{
+  "accepted_s5": "db992c17ec4903df7fc065aa1713289647f08dac",
+  "camera_acked": 4,
+  "camera_original_receipts": {
+    "549d4c88-2f8d-41c8-8e70-87dbe0f8b2bb": "ad359fcb80ce43f084d9325f8e47a354",
+    "8eaf20a0-6811-451b-8cba-afd8c622cdb2": "8b2ae06aeb65415898cef4b78a3aac4b"
+  },
+  "camera_wire_schemas": [
+    1,
+    1,
+    17,
+    17
+  ],
+  "kpi_final_state": [
+    [
+      "acked",
+      1
+    ]
+  ],
+  "kpi_payload_sha256_before_after_migration_and_camera_delivery": "14bec199bd5f67cbb9563fefd2d9817f9508d6e0efb2a755914671823091bc6a",
+  "scenario": "camera CLI and KPI sender over independent TLS loopback routes",
+  "sqlite_versions": {
+    "backup": 1,
+    "migrated": 2,
+    "source": 1
+  },
+  "tested_source": "faa2a52"
+}

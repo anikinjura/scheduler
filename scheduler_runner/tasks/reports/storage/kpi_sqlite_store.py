@@ -1,6 +1,7 @@
 """One local SQLite database for daily KPI; trusted, dedicated local directory."""
 from contextlib import contextmanager, closing
 from dataclasses import dataclass
+from itertools import zip_longest
 import os
 from pathlib import Path
 import re
@@ -48,6 +49,54 @@ _DDL = (
          BEGIN SELECT RAISE(ABORT,'immutable outbox'); END""",
 )
 
+_KPI = "pvz_daily_kpi"
+_CAMERA = "technical_state"
+_KPI_COLUMNS = ("message_id,pvz,day,revision,schema_version,payload,queued_at_ms,retry_at_ms,"
+                "attempts,state,lease_token,lease_until_ms,receipt_id,acked_at_ms,last_error_code")
+_V2_CAMERA = (
+    """CREATE TABLE camera_profiles (version INTEGER PRIMARY KEY, map BLOB NOT NULL)""",
+    """CREATE TABLE camera_facts (entity_key TEXT NOT NULL, revision INTEGER NOT NULL,
+         observed_at TEXT NOT NULL, valid_until TEXT NOT NULL, evidence_at TEXT,
+         quality TEXT NOT NULL, reason TEXT NOT NULL, value INTEGER CHECK(value IN (0,1)),
+         PRIMARY KEY(entity_key,revision))""",
+    """CREATE TABLE camera_latest (entity_key TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL,
+         observed_at TEXT NOT NULL, valid_until TEXT NOT NULL, evidence_at TEXT,
+         quality TEXT NOT NULL, reason TEXT NOT NULL, value INTEGER CHECK(value IN (0,1)),
+         last_known_value INTEGER CHECK(last_known_value IN (0,1)),
+         last_known_observed_at TEXT, last_known_valid_until TEXT, last_known_evidence_at TEXT,
+         last_known_quality TEXT, last_known_reason TEXT,
+         FOREIGN KEY(entity_key,revision) REFERENCES camera_facts(entity_key,revision))""",
+)
+_V2_OUTBOX = """CREATE TABLE outbox_v2 (
+    message_id TEXT PRIMARY KEY NOT NULL,
+    stream TEXT NOT NULL CHECK(stream IN ('pvz_daily_kpi','technical_state')),
+    pvz TEXT, day TEXT, camera_key TEXT,
+    revision INTEGER NOT NULL, schema_version INTEGER, camera_schema_version INTEGER,
+    payload BLOB NOT NULL, queued_at_ms INTEGER NOT NULL, retry_at_ms INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'pending'
+      CHECK(state IN ('pending','leased','acked','quarantined')),
+    lease_token TEXT, lease_until_ms INTEGER, receipt_id TEXT, acked_at_ms INTEGER, last_error_code TEXT,
+    UNIQUE(pvz,day,revision), UNIQUE(camera_key,revision),
+    FOREIGN KEY(pvz,day,revision) REFERENCES facts(pvz,day,revision),
+    FOREIGN KEY(camera_key,revision) REFERENCES camera_facts(entity_key,revision),
+    FOREIGN KEY(schema_version) REFERENCES profiles(version),
+    FOREIGN KEY(camera_schema_version) REFERENCES camera_profiles(version),
+    CHECK((stream='pvz_daily_kpi' AND pvz IS NOT NULL AND day IS NOT NULL AND schema_version IS NOT NULL
+       AND camera_key IS NULL AND camera_schema_version IS NULL)
+       OR (stream='technical_state' AND pvz IS NULL AND day IS NULL AND schema_version IS NULL
+       AND camera_key IS NOT NULL AND camera_schema_version IS NOT NULL)),
+    CHECK((state='leased' AND lease_token IS NOT NULL AND lease_until_ms IS NOT NULL)
+       OR (state<>'leased' AND lease_token IS NULL AND lease_until_ms IS NULL)),
+    CHECK((state='acked' AND receipt_id IS NOT NULL AND acked_at_ms IS NOT NULL)
+       OR (state<>'acked' AND receipt_id IS NULL AND acked_at_ms IS NULL)))"""
+_V2_INDEXES = (
+    """CREATE INDEX outbox_ready ON outbox(stream,retry_at_ms,queued_at_ms,message_id) WHERE state='pending'""",
+    """CREATE INDEX outbox_expiry ON outbox(stream,lease_until_ms) WHERE state='leased'""",
+    """CREATE TRIGGER outbox_immutable BEFORE UPDATE OF
+         message_id,stream,pvz,day,camera_key,revision,schema_version,camera_schema_version,payload,queued_at_ms ON outbox
+         BEGIN SELECT RAISE(ABORT,'immutable outbox'); END""",
+)
+
 
 class StoreError(ValueError):
     """Fixed diagnostic code."""
@@ -88,6 +137,8 @@ def _absolute(path):
 
 class KPIStore:
     """profile=None only opens an existing queue, and disables record()."""
+
+    _stream = _KPI
 
     def __init__(self, db_path, *, state_root, mode, agent_code, profile=None,
                  busy_timeout_ms=1000, queue_limit=10_000):
@@ -176,12 +227,23 @@ class KPIStore:
                 raise
 
     def _verify(self, db):
+        version = db.execute("PRAGMA user_version").fetchone()[0]
         if (db.execute("PRAGMA application_id").fetchone()[0] != self._application or
-                db.execute("PRAGMA user_version").fetchone()[0] != _SCHEMA_VERSION):
+                version not in ((1, 2) if self._stream == _KPI else (2,))):
             raise StoreError("unsupported_sqlite_schema")
         row = db.execute("SELECT mode,agent_code FROM binding WHERE id=1").fetchone()
         if row is None or tuple(row) != (self.mode, self.agent_code):
             raise StoreError("sqlite_binding_mismatch")
+        return version
+
+    def _scope(self, db):
+        return (" AND stream=?", (self._stream,)) if self._verify(db) == 2 else ("", ())
+
+    def _check_queue_limit(self, db):
+        scope, params = self._scope(db)
+        if db.execute("SELECT count(*) FROM outbox WHERE state IN ('pending','leased')" + scope,
+                      params).fetchone()[0] >= self.queue_limit:
+            raise StoreError("outbox_full")
 
     @contextmanager
     def _write(self):
@@ -240,15 +302,19 @@ class KPIStore:
                     return RecordResult("unchanged", rev)
                 if fact.observed_at == row["observed_at"]:
                     raise StoreError("observation_conflict")
-            if db.execute("SELECT count(*) FROM outbox WHERE state IN ('pending','leased')").fetchone()[0] >= self.queue_limit:
-                raise StoreError("outbox_full")
+            self._check_queue_limit(db)
             message = make_message(fact, self.agent_code, rev + 1, mid, self._profile)
             version = self._profile.schema_version
             payload = canonical_bytes(message, {version: self._profile})
             now = time_ns() // 1_000_000
             db.execute("INSERT INTO facts VALUES (?,?,?,?,?,?,?)", (*entity, rev+1, fact.observed_at, *values))
-            db.execute("""INSERT INTO outbox(message_id,pvz,day,revision,schema_version,payload,queued_at_ms,retry_at_ms)
-                          VALUES (?,?,?,?,?,?,?,?)""", (str(mid), *entity, rev+1, version, payload, now, now))
+            values = (str(mid), *entity, rev+1, version, payload, now, now)
+            if self._verify(db) == 1:
+                db.execute("""INSERT INTO outbox(message_id,pvz,day,revision,schema_version,payload,queued_at_ms,retry_at_ms)
+                              VALUES (?,?,?,?,?,?,?,?)""", values)
+            else:
+                db.execute("""INSERT INTO outbox(stream,message_id,pvz,day,revision,schema_version,payload,queued_at_ms,retry_at_ms)
+                              VALUES (?,?,?,?,?,?,?,?,?)""", (_KPI, *values))
             db.execute("""INSERT INTO latest VALUES (?,?,?,?) ON CONFLICT(pvz,day)
                           DO UPDATE SET observed_at=excluded.observed_at, revision=excluded.revision""",
                        (*entity, fact.observed_at, rev+1))
@@ -260,11 +326,12 @@ class KPIStore:
         _integer(lease_ms, 1, _MAX_INT-now_ms)
         _integer(max_bytes, 1)
         with self._write() as db:
+            scope, params = self._scope(db)
             db.execute("""UPDATE outbox SET state='pending', lease_token=NULL, lease_until_ms=NULL
-                          WHERE state='leased' AND lease_until_ms<=?""", (now_ms,))
+                          WHERE state='leased' AND lease_until_ms<=?""" + scope, (now_ms, *params))
             rows = db.execute("""SELECT message_id,payload,attempts FROM outbox WHERE state='pending'
-                 AND retry_at_ms<=? ORDER BY retry_at_ms,queued_at_ms,message_id LIMIT ?""",
-                              (now_ms, limit)).fetchall()
+                 AND retry_at_ms<=?""" + scope + " ORDER BY retry_at_ms,queued_at_ms,message_id LIMIT ?",
+                              (now_ms, *params, limit)).fetchall()
             batch = []
             for mid, payload, attempts in rows:
                 if len(payload) > max_bytes:
@@ -272,7 +339,8 @@ class KPIStore:
                 max_bytes -= len(payload)
                 token = uuid4().hex
                 db.execute("""UPDATE outbox SET state='leased', attempts=attempts+1,
-                              lease_token=?, lease_until_ms=? WHERE message_id=?""", (token, now_ms+lease_ms, mid))
+                              lease_token=?, lease_until_ms=? WHERE message_id=?""" + scope,
+                           (token, now_ms+lease_ms, mid, *params))
                 batch.append(dict(message_id=mid, payload_json=payload.decode("utf-8"),
                                   lease_token=token, attempts=attempts+1))
             return batch
@@ -297,9 +365,71 @@ class KPIStore:
             if outcome != "pending":
                 raise StoreError("unexpected_retry_time")
         with self._write() as db:
+            scope, params = self._scope(db)
             return db.execute("""UPDATE outbox SET state=?, lease_token=NULL, lease_until_ms=NULL,
                 receipt_id=?, acked_at_ms=?, retry_at_ms=?, last_error_code=?
-                WHERE message_id=? AND state='leased' AND lease_token=? AND lease_until_ms>?""",
+                WHERE message_id=? AND state='leased' AND lease_token=? AND lease_until_ms>?""" + scope,
                         (outcome, receipt_id, now_ms if outcome=="acked" else None,
                          now_ms if retry_at_ms is None else retry_at_ms, error_code,
-                         message_id, lease_token, now_ms)).rowcount == 1
+                         message_id, lease_token, now_ms, *params)).rowcount == 1
+
+
+def _check_integrity(db):
+    if (db.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or
+            db.execute("PRAGMA foreign_key_check").fetchone() is not None):
+        raise StoreError("sqlite_integrity_failure")
+
+
+def migrate_camera_schema(store, backup_path):
+    """Explicit offline upgrade of a quiesced local copy; backup must be new.
+
+    Returns False on an already valid v2 before creating any backup.
+    Never opens or migrates unknown SQLite files.
+    """
+    if type(store) is not KPIStore:
+        raise StoreError("kpi_store_required")
+    backup = _absolute(backup_path)
+    if backup == store.path or backup.parent != store.root or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_.-]*\.sqlite", backup.name) or backup.is_reserved():
+        raise StoreError("invalid_backup_location")
+    with store._write() as db:
+        if store._verify(db) == 2:
+            _check_integrity(db)
+            return False
+        _check_integrity(db)
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            if _safe_path(backup.with_name(backup.name + suffix), missing_ok=True):
+                raise StoreError("backup_already_exists")
+        fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+        # A separate read connection snapshots the last commit while the writer
+        # keeps its RESERVED lock, excluding intervening writes.
+        with closing(store._connect(read_only=True)) as source, closing(sqlite3.connect(backup)) as target:
+            source.backup(target)
+            with closing(sqlite3.connect(":memory:")) as restored:
+                target.backup(restored)
+                _check_integrity(restored)
+                if store._verify(restored) != 1:
+                    raise StoreError("backup_verification_failed")
+                if any(tuple(row) != tuple(mirror) for name in ("binding","profiles","facts","latest","outbox")
+                       for row, mirror in zip_longest(
+                           db.execute(f"SELECT * FROM {name} ORDER BY rowid"),
+                           restored.execute(f"SELECT * FROM {name} ORDER BY rowid"), fillvalue=())):
+                    raise StoreError("backup_verification_failed")
+        _replace_outbox(db)
+        _check_integrity(db)
+        db.execute("PRAGMA user_version=2")
+        return True
+
+
+def _replace_outbox(db):
+    for statement in (*_V2_CAMERA, _V2_OUTBOX):
+        db.execute(statement)
+    db.execute(f"INSERT INTO outbox_v2(stream,{_KPI_COLUMNS}) SELECT ?,{_KPI_COLUMNS} FROM outbox", (_KPI,))
+    for left, right in (("outbox", "outbox_v2"), ("outbox_v2", "outbox")):
+        if db.execute(f"SELECT {_KPI_COLUMNS} FROM {left} EXCEPT SELECT {_KPI_COLUMNS} FROM {right}").fetchone():
+            raise StoreError("kpi_queue_verification_failed")
+    db.execute("DROP TABLE outbox")
+    db.execute("ALTER TABLE outbox_v2 RENAME TO outbox")
+    for statement in _V2_INDEXES:
+        db.execute(statement)

@@ -22,6 +22,12 @@ AGENT, POINT = "LAB-agent", "ПВЗ_01"
 
 class DeliveryCase(unittest.TestCase):
     def test_https_restart_and_mixed_versions(self):
+        self._round_trip(migrate=False)
+
+    def test_same_kpi_cli_https_after_camera_migration(self):
+        self._round_trip(migrate=True)
+
+    def _round_trip(self, *, migrate):
         with tempfile.TemporaryDirectory() as working:
             root = Path(working)
             next_profile = root / "profile-v17.json"
@@ -107,6 +113,20 @@ class DeliveryCase(unittest.TestCase):
             due()
             queued = rows(outbox, "SELECT message_id,payload FROM outbox ORDER BY message_id")
             self.assertIn(original[0], queued)
+            if migrate:
+                proc = subprocess.run([sys.executable, "-m", "scheduler_runner.tasks.cameras.camera_migrate",
+                            "--mode", "test", "--agent-code", AGENT, "--state-root", str(root),
+                            "--db", str(outbox), "--backup", str(root/"backup.sqlite")],
+                            cwd=ROOT, env=env, capture_output=True, text=True, timeout=15)
+                self.assertEqual((proc.returncode,proc.stdout.strip()),(0,"migrated"),proc.stderr)
+                from scheduler_runner.tasks.cameras.camera_sqlite_store import CameraStore
+                from scheduler_runner.tasks.cameras.camera_contract import CameraFact, V1 as camera_profile
+                camera = CameraStore(outbox,state_root=root,mode="test",agent_code=AGENT,
+                                     profile=camera_profile,refresh_ms=1000)
+                camera.record(CameraFact(AGENT,"PVZ-LAB","CAM-1","local_archive",True,"good","fresh",
+                              "2026-12-20T08:01:00.000Z","2026-12-20T08:02:00.000Z"),
+                              now_ms=time.time_ns()//1_000_000)
+            kpi_only = " WHERE pvz IS NOT NULL" if migrate else ""
             with server("after-commit") as url:
                 result = send(url)
                 self.assertEqual(result["pending"], 2)
@@ -116,7 +136,7 @@ class DeliveryCase(unittest.TestCase):
             with server() as url:
                 self.assertEqual(send(url)["acked"], 2)
                 persisted = rows(inbox, "SELECT mid,receipt FROM kpi_inbox ORDER BY mid")
-                self.assertEqual(persisted, rows(outbox, "SELECT message_id,receipt_id FROM outbox ORDER BY message_id"))
+                self.assertEqual(persisted, rows(outbox, "SELECT message_id,receipt_id FROM outbox"+kpi_only+" ORDER BY message_id"))
                 tx = LoopbackTransport(url, token_file.read_text(), str(cert))
                 doc = json.loads(original[0][1])
                 def send_doc(item):
@@ -136,6 +156,9 @@ class DeliveryCase(unittest.TestCase):
                 ini.write_text(f"[DEFAULT]\nPVZ_ID={POINT}\nENV_MODE=production\n", encoding="utf-8")
                 self.assertEqual(send(url, 2)["status"], "rejected")
             self.assertEqual(rows(inbox, "SELECT mid,receipt FROM kpi_inbox ORDER BY mid"), persisted)
+            if migrate:
+                self.assertEqual(rows(outbox, "SELECT state,attempts FROM outbox WHERE stream='technical_state'"),
+                                 [("pending",0)])
             ini.write_text(f"[DEFAULT]\nPVZ_ID={POINT}\nENV_MODE=test\n", encoding="utf-8")
             improved = json.loads((FIX/"legacy-single.json").read_text())
             improved["summary"]["giveout"]["value"] = 1

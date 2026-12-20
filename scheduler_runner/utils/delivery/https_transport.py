@@ -11,17 +11,21 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def validate_url(url):
+def validate_url(url, *, route="/ingest"):
+    if type(url) is not str:
+        raise ValueError("use exact loopback lab HTTPS endpoint")
+    if route not in ("/ingest", "/camera/ingest"):
+        raise ValueError("unsupported lab route")
     uri = urllib.parse.urlsplit(url)
     if (uri.scheme != "https" or uri.hostname != "127.0.0.1" or not uri.port
-            or uri.netloc != f"127.0.0.1:{uri.port}" or uri.path != "/ingest"
+            or uri.netloc != f"127.0.0.1:{uri.port}" or uri.path != route
             or uri.query or uri.fragment):
         raise ValueError("use exact loopback lab HTTPS endpoint")
 
 
 class LoopbackTransport:
-    def __init__(self,url,token,trust_file):
-        validate_url(url)
+    def __init__(self,url,token,trust_file, *, route="/ingest"):
+        validate_url(url, route=route)
         if not isinstance(token,str) or not token or any(x.isspace() for x in token):
             raise ValueError("separate lab token required")
         self.url,self.token=url,token

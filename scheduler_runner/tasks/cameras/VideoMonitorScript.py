@@ -35,6 +35,7 @@ import json
 import logging
 import sys
 from pathlib import Path
+from scheduler_runner.tasks.cameras.camera_paths import unv_path_builder, xiaomi_path_builder
 from datetime import datetime, timedelta
 
 from scheduler_runner.tasks.cameras.config.scripts.videomonitor_config import SCRIPT_CONFIG
@@ -137,23 +138,6 @@ def has_recent_records(
 
     logger.warning(f"{camera_type} камера {uid}: записи отсутствуют за последние {max_lookback_hours} часов")
     return False
-
-def unv_path_builder(root_dir: Path, uid: str, check_time: datetime) -> Path:
-    """
-    Формирует путь к папке с записями UNV-камеры за указанный час.
-    Пример: root_dir/unv_camera/uid/YYYYMMDD/HH
-    """
-    target_date = check_time.strftime("%Y%m%d")
-    hour_str = check_time.strftime("%H")
-    return root_dir / "unv_camera" / uid / target_date / hour_str
-
-def xiaomi_path_builder(root_dir: Path, uid: str, check_time: datetime) -> Path:
-    """
-    Формирует путь к папке с записями Xiaomi-камеры за указанный час.
-    Пример: root_dir/xiaomi_camera_videos/uid/YYYYMMDDHH
-    """
-    target_datetime = check_time.strftime("%Y%m%d%H")
-    return root_dir / "xiaomi_camera_videos" / uid / target_datetime
 
 def create_notification_logger():
     """
