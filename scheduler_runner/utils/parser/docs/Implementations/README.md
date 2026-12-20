@@ -1,49 +1,26 @@
-# Implementations
+# Конкретные парсеры Ozon
 
-В `implementations/` лежат готовые concrete parser classes.
+У обоих родитель `OzonReportParser`. `MultiStepOzonParser` собирает многошаговый отчёт; `OzonAvailablePvzParser` выполняет инвентаризацию вариантов выпадающего списка, а не отчётный batch. `main(logger=None)` у первого — функция модуля, не метод экземпляра. Для внешнего кода предпочтителен фасад.
 
 ## MultiStepOzonParser
 
-Файл: `implementations/multi_step_ozon_parser.py`
-
-Назначение:
-- основной parser KPI/report summary.
-
-Методы:
-- `__init__(config, args=None, logger=None)`
-- `get_report_type() -> str`
-- `extract_report_data() -> dict`
-- `login() -> bool`
-- `logout() -> bool`
-- `main(logger=None)`
-
-Особенности:
-- использует сохраненную browser session;
-- поддерживает multi-step extraction contract;
-- рассчитан на single-date, batch и job-based execution через facade.
+```python
+__init__(self, config: Dict[str, Any], args=None, logger=None)
+get_report_type(self) -> str
+extract_report_data(self) -> Dict[str, Any]
+login(self) -> bool
+logout(self) -> bool
+```
 
 ## OzonAvailablePvzParser
 
-Файл: `implementations/ozon_available_pvz_parser.py`
+```python
+get_report_type(self) -> str
+extract_report_data(self) -> Dict[str, Any]
+login(self) -> bool
+logout(self) -> bool
+run_discovery(self, save_to_file: bool=False, output_format: str='json') -> Dict[str, Any]
+```
 
-Назначение:
-- discovery доступных ПВЗ для текущей Ozon account/session.
 
-Методы:
-- `get_report_type() -> str`
-- `extract_report_data() -> dict`
-- `login() -> bool`
-- `logout() -> bool`
-- `run_discovery(save_to_file=False, output_format='json') -> dict`
-
-Output contract:
-- `success`
-- `mode`
-- `configured_pvz_id`
-- `current_pvz`
-- `available_pvz_count`
-- `available_pvz`
-- `source_url`
-- `extraction_timestamp`
-
-Этот implementation не должен менять report summary contract основного parser-а.
+**Опора:** [MultiStepOzonParser](../../implementations/multi_step_ozon_parser.py), [OzonAvailablePvzParser](../../implementations/ozon_available_pvz_parser.py).

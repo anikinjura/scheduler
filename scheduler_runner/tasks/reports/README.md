@@ -1,192 +1,38 @@
-# Reports Task — Refactored Modular Version
+# Отчёты ПВЗ: обработка, Google Sheets и failover
 
-Orchestration layer для получения KPI-отчетов Ozon ПВЗ, загрузки данных и failover координации между коллегами.
+Сверено с кодом среза `f806306`; проверка выполнялась только на подменах. Отчёт KPI в существующем листе Google Sheets и экспериментальный KPI завершённых выдач для Corteza — разные потоки. `ENV_MODE=test` **не делает рабочие команды офлайн**: может использоваться Edge, тестовый лист Google и настроенные уведомления. Для воспроизведения без интеграций используйте [отчётный адаптер полигона](../../../tools/agent-lab/REPORTS.md), а не запускайте команды из таблицы на рабочем профиле.
 
-Это **модульная версия** после декомпозиции `reports_processor.py` на логические подмодули.
-Parser runtime остается в отдельном dependency layer: `utils/parser/`.
+## Режимы и область действия
 
-## Модульная Структура
+CLI: `python -m scheduler_runner.tasks.reports.reports_processor`. В таблице приведены его аргументы; даты условные.
 
-```
-scheduler_runner/tasks/reports/
-│── reports_processor.py              ← тонкий orchestrator (~350 строк)
-│── reports_summary.py                ← dataclasses + status resolution (~340 строк)
-│── reports_notifications.py          ← notification formatting (~290 строк)
-│── reports_upload.py                 ← coverage-check + upload orchestration (~290 строк)
-│── reports_scope.py                  ← PVZ discovery + job grouping (~160 строк)
-│── reports_utils.py                  ← общие утилиты (normalize_pvz_id) (~10 строк)
-│── failover_orchestration.py         ← failover coordination flow (~490 строк)
-│── owner_state_sync.py               ← owner state model + suppression (~335 строк)
-│── failover_policy.py                ← policy rules + arbitration (~275 строк)
-│
-└── storage/                          ← Storage abstraction layer
-    ├── __init__.py                   ← re-exports + DI helpers
-    ├── failover_state_protocol.py    ← ABC интерфейс (FailoverStateStore)
-    ├── failover_state.py             ← backward-compatible re-export + DI
-    ├── google_sheets_store.py        ← Google Sheets implementation
-    └── google_sheets_failover_store.py ← GoogleSheetsFailoverStore adapter
-```
-
-## Ответственность Модулей
-
-| Модуль | Назначение | Зависимости |
+| Режим | Аргументы | Что происходит |
 |---|---|---|
-| `reports_processor.py` | Orchestrator: CLI entry point, single/backfill modes, sequence control | Все остальные модули |
-| `reports_summary.py` | Dataclasses + status resolution + batch result helpers | Только stdlib |
-| `reports_notifications.py` | Notification formatting + send via VK/Telegram | `reports_summary.py`, `utils/notifications` |
-| `reports_upload.py` | Coverage-check + KPI upload + retry logic | `utils/uploader` |
-| `reports_scope.py` | PVZ discovery + accessibility check + job building | `utils/parser` |
-| `reports_utils.py` | Общие утилиты: `normalize_pvz_id` | `utils/system` |
-| `failover_orchestration.py` | Full failover coordination: scan → claim → recovery | `storage/`, `failover_policy.py`, `utils/parser` |
-| `owner_state_sync.py` | Owner state persistence + success suppression policy | `storage/`, `reports_summary.py` |
-| `failover_policy.py` | Policy rules: priority_map, capability_ranked, arbitration | Только config |
-| `storage/` | Storage abstraction + Google Sheets implementation | `utils/uploader` |
+| Одна дата | `--mode single --execution_date 2099-01-02` (алиас даты `-d`) | Только локальный настроенный ПВЗ. Если режим не указан, наличие даты выбирает single; явный single без даты использует локальную дату. `--pvz` не переопределяет ПВЗ в single. При успешной выгрузке вызывается уведомление, при плохом результате парсера или записи — нет. |
+| Backfill своего ПВЗ | `--mode backfill --date_from 2099-01-01 --date_to 2099-01-02` | Сканирует покрытие строками `KPI` и обрабатывает отсутствующие даты, а не переписывает весь интервал. Без аргументов выбирается backfill; конец по умолчанию сегодня, начало вычисляется по `--backfill_days` (7), лимит `--max_missing_dates` (7). |
+| Явный backfill | `--mode backfill --date_from 2099-01-01 --date_to 2099-01-02 --pvz <код-A> --pvz <код-B>` | Доступ определяется учёткой; недоступные из явно запрошенного списка исключаются. По фактическому числу доступных точек выбирается одно- или многоточечная оркестрация. Обрабатываются только пропуски; отдельное агрегированное уведомление при наличии работы. Явный `--pvz` не включает координацию. |
+| Координация failover | `--mode backfill --enable_failover_coordination`, **без** `--pvz` | Не отдельный CLI-режим. В конфиге уже включена по умолчанию, поэтому отсутствие флага не отключает её. Дополнительный проход после своего ПВЗ по предикатам [координации](docs/FAILOVER_COORDINATION.md). |
 
-## Dependency Graph
+`--parser_api {legacy,new}` выбирает API парсера (по умолчанию `legacy`); `--detailed_logs` включает подробные логи. [Конфиг](config/scripts/reports_processor_config.py) задаёт `ReportsProcessor` для `operator` ежедневно в 21:10 без аргументов, таймаут 2700 с; это слот конфигурации, не гарантия фактической минуты запуска ОС. Источник области: [reports_scope.py](reports_scope.py).
 
-```
-                    reports_processor.py
-                           │
-     ┌─────────┬───────────┼───────────┬──────────┐
-     ▼         ▼           ▼           ▼          ▼
-  summary   upload   notifications  owner_sync   failover_orch
-     │         │           │         │            │
-     │         │           │         ▼            │
-     │         │           │     storage/ ────────┘
-     │         │           │
-     ▼         │           │
-  scope ───────┘           │
-                           ▼
-                      failover_policy
-```
+### Частичный результат, повтор и прерывание
+- Успешные даты backfill загружаются даже при сбое других дат; пустой набор даёт `no_data`, а не сбой Google. `reports_summary` различает `success/partial/failed/skipped` для сводки; это **не коды возврата CLI**. Частичные результаты могут завершиться с кодом 0. Необработанные исключения обработчик логирует и повторно возбуждает.
+- Пакет дат перед загрузкой получает случайную паузу до 120 с; обёртка повтора проверяет текст возвращённой ошибки, для 429 ждёт минимум 65 с по текущей конфигурации. Это не гарантия после каждого броска исключения: внешняя обёртка получает результат, а single её вообще не вызывает. Уровень Google-клиента может иметь собственные повторы; показатели `KPI_UPLOAD_STATS` и `GOOGLE_SHEETS_RUN_STATS` считайте раздельно.
+- У прерванного запуска нет отката уже записанных строк и нет реализованной очереди `pending_uploads.json`. Следующий backfill повторно проверяет пропуски; зависший claim ограничен TTL. Наличие строки означает покрытие ключа, а не подтверждение правильности её значений. Не подтверждать доставку по одному коду выхода.
 
-**Направление зависимостей:** Orchestrator → модули → storage. Нет обратных вызовов.
-`reports_utils.py` — leaf-модуль без зависимостей на другие reports-модули.
+## Отдельный отчёт оценочной стоимости
 
-## Режимы Запуска
+`python -m scheduler_runner.tasks.reports.turnover_report --date 2099-01-02 --output ./new-report.json` — ручной вход с **реальным браузерным сбором**, даже если `--upload` не указан. `--date` по умолчанию — текущая дата Москвы; `--pvz` проверяется относительно режима и allowlist, `--close-edge` может закрыть работающий Edge перед копированием профиля. Ручной путь требует нового файла `--output`; `--upload` явно включает Sheets и в этом коде **не блокирует частичный отчёт**. Для диагностики сохраняйте JSON без `--upload`. Повтор не перезаписывает существующий файл.
 
-### Single Mode
+`--scheduled` доступен только в production и несовместим с `--output`; сначала сохраняет отдельный JSON, публикует только `complete`. Публикация `partial` в этом режиме запрещена, JSON остаётся, код выхода 2. Код 0 также возможен без сбора при неподходящем/пустом объекте (`SKIP`, если дошли до проверки области); `complete` возвращает 0. В текущем [конфиге](config/scripts/turnover_report_config.py) **автозапуск выключен**; 21:20, `operator`, 600 с и `--scheduled --close-edge` относятся к неактивному слоту.
 
-```powershell
-.venv\Scripts\python.exe -m scheduler_runner.tasks.reports.reports_processor --execution_date 2026-03-10
-```
+Отчёт сверяет страницы/количество строк, агрегирует по `postingId`, отдельно определяет полноту оценочных сумм. Это не доказательство завершённой операции или полноты смены. Диагностика Edge не заменяет авторитетный источник. [ТЗ DOC‑06](../../../docs/documentation-sync/06-agent-lab.md) и [модель KPI](../../../tools/agent-lab/kpi/README.md): публикация KPI завершённых выдач в Corteza отключена.
 
-Flow: parser → upload → notification
+См. [архитектуру и историю](docs/README.md), [хранилища](storage/README.md), [схемы листов](storage/INFRASTRUCTURE_GOOGLE_SHEETS.md) и [доказательства DOC‑04](../../../docs/audit/checklists/DOC-04.md).
 
-### Single-PVZ Backfill
+## Исторические записи
 
-```powershell
-.venv\Scripts\python.exe -m scheduler_runner.tasks.reports.reports_processor --backfill_days 7
-```
-
-Flow: coverage-check → parse missing → upload → owner sync → failover coord (opt-in) → notification
-
-### Multi-PVZ Backfill
-
-```powershell
-.venv\Scripts\python.exe -m scheduler_runner.tasks.reports.reports_processor --pvz "ЧЕБОКСАРЫ_144" --pvz "ЧЕБОКСАРЫ_182" --date_from 2026-03-04 --date_to 2026-03-10
-```
-
-Flow: discovery → filter accessible → per-PVZ loop → aggregated notification
-
-### With Failover Coordination
-
-```powershell
-.venv\Scripts\python.exe -m scheduler_runner.tasks.reports.reports_processor --backfill_days 7 --enable_failover_coordination
-```
-
-Добавляется: owner sync → failover scan → claim → recovery parse → recovery upload
-
-## Точка Входа
-
-Основная точка входа: `reports_processor.py` — функция `main()`.
-
-Scheduler вызывает её через subprocess:
-```
-scheduler_runner/runner.py → reports_processor.main()
-```
-
-## CLI Аргументы
-
-| Аргумент | Назначение | Default |
-|---|---|---|
-| `--execution_date`, `-d` | Дата для single mode | today |
-| `--date_from` | Начало backfill диапазона | auto |
-| `--date_to` | Конец backfill диапазона | today |
-| `--backfill_days` | Окно backfill в днях | 7 |
-| `--mode` | single / backfill | auto |
-| `--max_missing_dates` | Limit missing dates per run | 7 |
-| `--parser_api` | legacy / new | legacy |
-| `--enable_failover_coordination` | Включить failover pass | False |
-| `--pvz` | Явный список PVZ (multi) | None |
-| `--detailed_logs` | Детальное логирование | False |
-
-## Storage Abstraction
-
-`storage/` package определяет контракт `FailoverStateStore(ABC)` и текущую Google Sheets реализацию.
-
-### Protocol
-
-```python
-from scheduler_runner.tasks.reports.storage import FailoverStateStore
-
-class FailoverStateStore(ABC):
-    def get_row(self, execution_date, target_object_name): ...
-    def get_rows_by_keys(self, keys): ...
-    def list_rows(self, statuses=None, target_object_name=None): ...
-    def list_candidate_rows(self, statuses=None): ...
-    def upsert_record(self, record): ...
-    def upsert_records(self, records): ...
-    def mark_state(self, execution_date, target_object_name, owner_object_name, status, ...): ...
-    def is_claim_active(self, state_row, now=None): ...
-    def try_claim(self, execution_date, target_object_name, owner_object_name, claimer_pvz, ttl_minutes, ...): ...
-    def get_store_type(self) -> str: ...
-```
-
-### Dependency Injection
-
-Для замены storage backend:
-
-```python
-from scheduler_runner.tasks.reports.storage import set_default_store
-from scheduler_runner.tasks.reports.storage import FailoverStateStore
-
-# Custom implementation
-class MyPostgreSQLStore(FailoverStateStore):
-    def get_store_type(self): return "postgresql"
-    # ... implement all methods
-
-set_default_store(MyPostgreSQLStore())
-```
-
-Текущая реализация: `GoogleSheetsFailoverStore`.
-
-## Логи
-
-### Централизованная Система Логирования
-
-Все модули используют `scheduler_runner.utils.logging.configure_logger()`:
-
-- **Ротация**: `RotatingFileHandler`, 10MB, 5 backup-файлов
-- **Автоочистка**: файлы старше 5 дней удаляются
-- **Кеширование**: предотвращает дублирование хендлеров
-
-| Logger | task_name | log_levels | Файл |
-|---|---|---|---|
-| Processor | `Processor` | TRACE или DEBUG | `logs/reports_domain/Processor/{date}.log` |
-| Parser | `Parser` | TRACE, DEBUG, INFO | `logs/reports_domain/Parser/{date}.log` (+ `_detailed.log`, `_trace.log`) |
-| Uploader | `Uploader` | TRACE, DEBUG, INFO | `logs/reports_domain/Uploader/{date}.log` (+ `_debug.log`, `_trace.log`) |
-| Notification | `Notification` | TRACE, DEBUG, INFO | `logs/reports_domain/Notification/{date}.log` (+ `_debug.log`, `_trace.log`) |
-| FailoverState | `FailoverState` | TRACE | `logs/reports_domain/FailoverState/{date}.log` (+ `_trace.log`) |
-
-### Полезные Сигналы в `Processor` Логах
-
-- `Запуск reports_processor в режиме: backfill`
-- `Owner state sync metrics: prefetch_keys=N, prefetch_rows_found=N, persisted_rows=N, suppressed_success=N, upsert_updated=N, upsert_appended=N, upsert_prefetch_matches=N`
-- `Retryable error при owner state prefetch: ...; attempt=1/3, retry в N.Ns` — retry после 429
-- `Failover coordination dry-run: capability_ranked decision=...`
-- `Failover coordination arbitration: mode=..., eligible=..., selected=..., rejected=..., rejected_reasons=...`
-- `Продуктовый процессор домена reports завершен успешно`
+Ниже — исходные заметки инцидентов, а не новые замеры.
 
 ### Инцидент: Каскадный 429 (10.04.2026)
 
@@ -202,61 +48,3 @@ set_default_store(MyPostgreSQLStore())
 `upload_start_jitter_seconds`, `google_sheets_quota_retry_delay_seconds`. Пакетная загрузка KPI (1 чтение и до 2 записей на пакет
 плюс подключение) включается `kpi_upload_mode` / `kpi_upload_mode_by_pvz` (`row` | `batch`, с 01.10.2026 по умолчанию `batch`). Подробности и следующий шаг (пакетная
 загрузка) — [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
-## Тесты
-
-### Unit Tests
-
-```powershell
-# All refactored modules tests
-.venv\Scripts\python.exe -m pytest scheduler_runner/tasks/reports/tests/ -q
-# без pytest (машина ПВЗ)
-python -m unittest discover -s scheduler_runner/tasks/reports -t . -p "test_*.py"
-```
-
-Unit-тесты не ходят в сеть и пишут логи во временный каталог `%TEMP%\scheduler_test_logs`
-(`tests/__init__.py` задает `SCHEDULER_LOGS_DIR`), а не в рабочие `logs/reports_domain`. Smoke-тесты ниже
-работают с настоящими таблицами и логами.
-
-### Smoke Tests
-
-```powershell
-# Failover state upsert
-.venv\Scripts\python.exe -m scheduler_runner.tasks.reports.tests.run_failover_state_upsert_smoke --pretty
-
-# Owner success suppression policy
-.venv\Scripts\python.exe -m scheduler_runner.tasks.reports.tests.run_failover_state_owner_success_policy_smoke --pretty
-
-# KPI reward formulas
-.venv\Scripts\python.exe -m scheduler_runner.tasks.reports.tests.run_kpi_reward_formulas_e2e_smoke --pretty
-
-# Failover claim (requires Apps Script URL)
-.venv\Scripts\python.exe -m scheduler_runner.tasks.reports.tests.run_failover_claim_smoke --claim_backend apps_script --pretty
-
-# Telegram notification (⚠️ Telegram заблокирован в РФ — тест не работает без VPN/proxy)
-.venv\Scripts\python.exe -m scheduler_runner.tasks.reports.tests.run_telegram_notification_e2e_smoke --pretty
-
-# VK notification (production provider)
-.venv\Scripts\python.exe -m scheduler_runner.tasks.reports.tests.run_vk_notification_e2e_smoke --pretty
-```
-
-## Ограничения
-
-- Automatic failover coordination: `opt-in` через `--enable_failover_coordination`
-- Active selection mode: `priority_map_legacy`
-- Dry-run telemetry: `capability_ranked`
-- Pilot priority map:
-  - `ЧЕБОКСАРЫ_143 → [ЧЕБОКСАРЫ_144]`
-  - `ЧЕБОКСАРЫ_182 → [ЧЕБОКСАРЫ_144]`
-  - `ЧЕБОКСАРЫ_144 → [ЧЕБОКСАРЫ_182, ЧЕБОКСАРЫ_143]`
-  - `СОСНОВКА_10 → []` (пункт закрыт с 12.09.2026)
-  - `ЧЕБОКСАРЫ_340 → []` (isolated)
-
-## Связанные Документы
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектурная диаграмма модулей
-- [docs/FAILOVER_COORDINATION.md](docs/FAILOVER_COORDINATION.md) — детальное описание failover flow
-- [docs/BATCH_UPLOAD_PLAN.md](docs/BATCH_UPLOAD_PLAN.md) — план пакетной загрузки KPI (4 чтения / 2 записи на ПВЗ) и очереди `pending_uploads.json`
-- [storage/INFRASTRUCTURE_GOOGLE_SHEETS.md](storage/INFRASTRUCTURE_GOOGLE_SHEETS.md) — подготовка Google Sheets + Apps Script
-- [storage/README.md](storage/README.md) — storage protocol и implementations
-- [utils/parser/README.md](../../../utils/parser/docs/README.md) — parser runtime docs

@@ -1,41 +1,11 @@
-# Reports Docs
+# Документы отчётного домена
 
-Этот каталог собирает в одном месте актуальный контекст по задаче `scheduler_runner/tasks/reports`:
-
-- зачем существует текущая failover-задача;
-- какие изменения уже были сделаны;
-- что показали реальные логи с объектов;
-- какие проблемы уже решены, а какие еще остаются;
-- как выглядит план дальнейшей декомпозиции кода по логическим модулям.
-
-## Основные документы
-
-- [REPORTS_TASK_CONTEXT_AND_PROGRESS.md](REPORTS_TASK_CONTEXT_AND_PROGRESS.md)
-  - основная описательная часть:
-    - цель задачи;
-    - текущая архитектура;
-    - что уже реализовано;
-    - промежуточные итоги по логам;
-    - актуальные ограничения;
-    - что наблюдать дальше.
-
-- [REFACTORING_PLAN_APPENDIX.md](REFACTORING_PLAN_APPENDIX.md)
-  - приложение с подробным техническим планом декомпозиции `tasks/reports` на логические модули.
-
-- [INFRASTRUCTURE_GOOGLE_SHEETS.md](../storage/INFRASTRUCTURE_GOOGLE_SHEETS.md)
-  - подготовка Google Sheets + Apps Script для работы reports-домена.
-
-## Смежные документы в каталоге `tasks/reports`
-
-- [README.md](../README.md)
-  - краткое описание runtime-слоя `reports`
-- [FAILOVER_COORDINATION.md](../FAILOVER_COORDINATION.md)
-  - детальный operational runbook по failover coordination
-
-## Практическое использование
-
-Если новому разработчику нужно быстро войти в контекст, рекомендуемый порядок чтения такой:
-
-1. [REPORTS_TASK_CONTEXT_AND_PROGRESS.md](REPORTS_TASK_CONTEXT_AND_PROGRESS.md)
-2. [FAILOVER_COORDINATION.md](../FAILOVER_COORDINATION.md)
-3. [REFACTORING_PLAN_APPENDIX.md](REFACTORING_PLAN_APPENDIX.md)
+| Документ | Статус и для чего читать |
+|---|---|
+| [Запуск и режимы](../README.md) | Действующая инструкция CLI и ограничения. |
+| [Архитектура](ARCHITECTURE.md) | Границы парсинга, записи, сводки, уведомлений; записи инцидентов в конце относятся к своим датам. |
+| [Координация](FAILOVER_COORDINATION.md) | Текущие предикаты, claim и причины пропуска. |
+| [Контракт хранилища](../storage/README.md), [схемы листов](../storage/INFRASTRUCTURE_GOOGLE_SHEETS.md) | Текущие интерфейсы, ключи и инфраструктурные требования. |
+| [План batching](BATCH_UPLOAD_PLAN.md) | История проекта. Пакетный upsert реализован; локальная очередь не реализована. |
+| [План failover](FAILOVER_REDESIGN_PLAN.md) | История этапов и первого запуска, не текущая спецификация или доказательство доступности. |
+| [Приложение к плану декомпозиции](REFACTORING_PLAN_APPENDIX.md), [дневник работ](REPORTS_TASK_CONTEXT_AND_PROGRESS.md) | Архив проектных решений и наблюдений. Не запускать команды оттуда на основании исторического статуса. |

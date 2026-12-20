@@ -1,45 +1,15 @@
-# Метод `_handle_table_extraction()`
+# `BaseReportParser._handle_table_extraction`
 
-## Версия
-**0.0.1**
+Метод для извлечения данных при table processing_type.
+Использует конфигурацию table_processing для извлечения данных из HTML-таблицы
+с помощью существующего метода extract_table_data.
 
-## Описание
-Метод `_handle_table_extraction()` реализует логику извлечения данных для табличного типа обработки (table). Метод использует конфигурацию табличной обработки для извлечения данных из таблицы на веб-странице и может применять сопоставление результатов.
-
-## Сигнатура
 ```python
-def _handle_table_extraction(self, step_config)
+_handle_table_extraction(self, step_config)
 ```
 
-## Параметры
-- **step_config** (`dict`): Конфигурация шага, содержащая:
-  - **table_processing** (`dict`): Конфигурация табличной обработки, содержащая:
-    - **enabled** (`bool`): Флаг включения табличной обработки
-    - **table_config_key** (`str`): Ключ конфигурации таблицы в основной конфигурации
-    - **result_mapping** (`dict`, optional): Карта сопоставления результатов для переименования полей
-  - **table_configs** (`dict`, optional): Конфигурации таблиц, которые могут быть переданы напрямую
+Источник: [BaseReportParser._handle_table_extraction](../../core/base_report_parser.py#L1269-L1312).
 
-## Возвращаемое значение
-Извлеченные данные из таблицы, возможно с переименованными полями согласно сопоставлению
+- Конфиг задаёт таблицу и колонки; проверяйте смысл пустого результата по ветке и конфигу, а не подставляйте 0 вместо ошибки.
 
-## Изменения в версии 0.0.1
-- Результат обработки шага теперь может содержать `__STEP_SOURCE_URL__`, который добавляется в `_execute_single_step()`
-- Этот `__STEP_SOURCE_URL__` используется в `_combine_step_results()` для формирования `__SOURCE_URL__` как общего префикса всех URL из результатов шагов
-
-## Пример конфигурации
-```python
-step_config = {
-    "table_processing": {
-        "enabled": True,
-        "table_config_key": "carriages_table",
-        "result_mapping": {
-            "original_field": "new_field_name"
-        }
-    }
-}
-```
-
-## Особенности реализации
-- Метод вызывается из `_execute_single_step()` при `processing_type` равном "table"
-- Результат обработки может содержать `__STEP_SOURCE_URL__`, который добавляется в `_execute_single_step()`
-- `__STEP_SOURCE_URL__` из всех шагов используется для формирования `__SOURCE_URL__` как общего префикса всех URL с помощью метода `_get_common_url_prefix()`
+См. [указатель класса](README.md).

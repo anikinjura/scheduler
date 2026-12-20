@@ -1,37 +1,13 @@
-# Метод `_get_default_browser_user_data_dir()`
+# `BaseParser._get_default_browser_user_data_dir`
 
-## Версия
-**0.0.1**
+Возвращает путь к пользовательским данным браузера для указанного пользователя.
 
-## Описание
-Метод `_get_default_browser_user_data_dir()` возвращает путь к директории с пользовательскими данными браузера по умолчанию. Метод используется для настройки браузера с использованием существующего профиля пользователя.
-
-## Сигнатура
 ```python
-def _get_default_browser_user_data_dir(self, username: Optional[str] = None) -> str
+_get_default_browser_user_data_dir(self, username: Optional[str]=None) -> str
 ```
 
-## Параметры
-- **username** (`Optional[str]`, optional): Имя пользователя для формирования пути. Если None, используется текущий пользователь
+Источник: [BaseParser._get_default_browser_user_data_dir](../../core/base_parser.py#L1302-L1324).
 
-## Возвращаемое значение
-- **str**: Путь к директории с пользовательскими данными браузера
+- Путь настоящего профиля и runtime-путь не одно и то же: режимы runtime выбирают _resolve_edge_runtime_user_data_dir и _resolve_edge_runtime_profile_directory.
 
-## Используемые параметры конфигурации
-- **BROWSER_USER_DATA_PATH_TEMPLATE** (`str`): Шаблон пути к данным браузера (по умолчанию 'C:/Users/{username}/AppData/Local/Microsoft/Edge/User Data')
-
-## Пример использования
-```python
-# Получить путь для текущего пользователя
-path = parser._get_default_browser_user_data_dir()
-
-# Получить путь для конкретного пользователя
-path = parser._get_default_browser_user_data_dir("my_user")
-```
-
-## Особенности
-- Метод использует шаблон пути из конфигурации для формирования пути
-- Может использовать конкретное имя пользователя или получать его системно
-- Возвращает путь в формате, подходящем для параметра --user-data-dir в браузере
-- Используется в методе `setup_browser()` для настройки профиля браузера
-- Является вспомогательным методом для работы с пользовательскими данными браузера
+См. [указатель класса](README.md).

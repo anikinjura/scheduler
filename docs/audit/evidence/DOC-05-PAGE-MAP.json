@@ -1,0 +1,2145 @@
+{
+  "source_head": "f806306b57fd583ec0030464bc17faa2dcdc4d18",
+  "files": [
+    {
+      "page": "scheduler_runner/utils/README.md",
+      "scope": "utils",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/filesystem.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/logging.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/subprocess.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/timing.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/schedule_utils.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/system.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/tests/test_timing.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/tests/test_timing.py": [
+          "сценарии по теме"
+        ]
+      },
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/notifications/docs/README.md",
+      "scope": "utils",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/notifications/interface.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/notifications/core/base_notifier.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/notifications/implementations/telegram_notifier.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/notifications/implementations/vk_notifier.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/notifications/tests/test_interface.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/notifications/tests/test_vk_notifier.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/notifications/tests/test_telegram_notifier.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/notifications/tests/test_interface.py": [
+          "сценарии по теме"
+        ],
+        "scheduler_runner/utils/notifications/tests/test_telegram_notifier.py": [
+          "сценарии по теме"
+        ],
+        "scheduler_runner/utils/notifications/tests/test_vk_notifier.py": [
+          "сценарии по теме"
+        ]
+      },
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/README.md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 48,
+          "last_line": 2126,
+          "symbol": "BaseParser"
+        },
+        {
+          "path": "scheduler_runner/utils/parser/core/tests/test_base_parser.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "сценарии по теме"
+        ]
+      },
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/__init__().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 51,
+          "last_line": 108,
+          "symbol": "BaseParser.__init__"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_init"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/_cleanup_lock_files().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1129,
+          "last_line": 1179,
+          "symbol": "BaseParser._cleanup_lock_files"
+        }
+      ],
+      "nearby_tests": {},
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/_click_element().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1034,
+          "last_line": 1100,
+          "symbol": "BaseParser._click_element"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_click_element_falls_back_to_js_when_intercepted",
+          "test_click_element_with_wait",
+          "test_click_element_without_wait"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/_extract_standard_table_data().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1979,
+          "last_line": 2084,
+          "symbol": "BaseParser._extract_standard_table_data"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_extract_standard_table_data",
+          "test_extract_standard_table_data_with_regex"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/_get_checkbox_state().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1570,
+          "last_line": 1594,
+          "symbol": "BaseParser._get_checkbox_state"
+        }
+      ],
+      "nearby_tests": {},
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/_get_current_user().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1553,
+          "last_line": 1566,
+          "symbol": "BaseParser._get_current_user"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_get_current_user"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/_get_default_browser_user_data_dir().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1302,
+          "last_line": 1324,
+          "symbol": "BaseParser._get_default_browser_user_data_dir"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_get_default_browser_user_data_dir"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/_select_option_from_dropdown().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1635,
+          "last_line": 1874,
+          "symbol": "BaseParser._select_option_from_dropdown"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_select_option_from_dropdown_exact_match",
+          "test_select_option_from_dropdown_no_match",
+          "test_select_option_from_dropdown_partial_match",
+          "test_select_option_from_dropdown_with_element"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/_set_checkbox_state().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1596,
+          "last_line": 1633,
+          "symbol": "BaseParser._set_checkbox_state"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_set_checkbox_state_checked",
+          "test_set_checkbox_state_no_change_needed",
+          "test_set_checkbox_state_unchecked"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/_terminate_browser_processes().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1181,
+          "last_line": 1260,
+          "symbol": "BaseParser._terminate_browser_processes"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_terminate_browser_processes",
+          "test_terminate_browser_processes_exception",
+          "test_terminate_browser_processes_skips_sleep_when_nothing_killed",
+          "test_terminate_browser_processes_with_custom_executable"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/close_browser().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 749,
+          "last_line": 780,
+          "symbol": "BaseParser.close_browser"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_close_browser",
+          "test_close_browser_gracefully_uses_taskkill_without_force",
+          "test_close_browser_removes_snapshot",
+          "test_close_browser_syncs_snapshot_only_after_driver_run",
+          "test_close_browser_without_driver"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/extract_data().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 136,
+          "last_line": 145,
+          "symbol": "BaseParser.extract_data"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_extract_data_basic"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/extract_table_data().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1876,
+          "last_line": 1977,
+          "symbol": "BaseParser.extract_table_data"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_extract_table_data_exception_handling",
+          "test_extract_table_data_with_config_key",
+          "test_extract_table_data_with_invalid_config",
+          "test_extract_table_data_with_valid_config"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/get_element_value().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 834,
+          "last_line": 935,
+          "symbol": "BaseParser.get_element_value"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_get_element_value_div",
+          "test_get_element_value_input"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/login().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 113,
+          "last_line": 122,
+          "symbol": "BaseParser.login"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_execute_single_step_auth_required_when_login_redirect",
+          "test_get_report_schema_with_custom_keys",
+          "test_report_schema_with_custom_supported_types"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_strict_dom_extraction.py": [
+          "test_login_redirect_in_nested_is_auth_error"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/logout().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 148,
+          "last_line": 157,
+          "symbol": "BaseParser.logout"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_get_report_schema_with_custom_keys",
+          "test_report_schema_with_custom_supported_types"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_pvz_restore.py": [
+          "test_hook_runs_before_logout_and_result_returned"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/navigate_to_target().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 125,
+          "last_line": 134,
+          "symbol": "BaseParser.navigate_to_target"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_get_report_schema_with_custom_keys",
+          "test_navigate_to_target_basic",
+          "test_report_schema_with_custom_supported_types"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_navigate_to_target_ensure_pvz_failure",
+          "test_navigate_to_target_success"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/run_parser().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 2088,
+          "last_line": 2126,
+          "symbol": "BaseParser.run_parser"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_run_parser_setup_failure",
+          "test_run_parser_success"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_run_parser_batch_continues_after_single_date_failure",
+          "test_run_parser_batch_uses_single_browser_session",
+          "test_run_parser_raises_on_failed_run_status",
+          "test_run_parser_with_strict_validation"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/set_element_value().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 937,
+          "last_line": 1032,
+          "symbol": "BaseParser.set_element_value"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_set_element_value_dropdown",
+          "test_set_element_value_input",
+          "test_set_element_value_with_dropdown"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseParser/setup_browser().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 161,
+          "last_line": 262,
+          "symbol": "BaseParser.setup_browser"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_setup_browser",
+          "test_setup_browser_fallback_to_non_headless_on_startup_crash",
+          "test_setup_browser_no_fallback_for_non_signature_error"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/README.md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 49,
+          "last_line": 2411,
+          "symbol": "BaseReportParser"
+        },
+        {
+          "path": "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "сценарии по теме"
+        ]
+      },
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/__filter_structure_by_available_keys().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1529,
+          "last_line": 1630,
+          "symbol": "BaseReportParser.__filter_structure_by_available_keys"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_filter_structure_by_available_keys_dict",
+          "test_filter_structure_by_available_keys_list",
+          "test_filter_structure_by_available_keys_special_placeholders",
+          "test_filter_structure_by_available_keys_string_with_available_key",
+          "test_filter_structure_by_available_keys_string_without_available_key"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/__init__().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 52,
+          "last_line": 110,
+          "symbol": "BaseReportParser.__init__"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_init"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_aggregate_nested_results().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1490,
+          "last_line": 1527,
+          "symbol": "BaseReportParser._aggregate_nested_results"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_aggregate_nested_results"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_aggregate_values().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 2185,
+          "last_line": 2250,
+          "symbol": "BaseReportParser._aggregate_values"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_aggregate_values_average",
+          "test_aggregate_values_count",
+          "test_aggregate_values_max",
+          "test_aggregate_values_min",
+          "test_aggregate_values_sum"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_apply_post_processing().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1822,
+          "last_line": 1875,
+          "symbol": "BaseReportParser._apply_post_processing"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_apply_post_processing_float_conversion",
+          "test_apply_post_processing_int_conversion",
+          "test_apply_post_processing_str_conversion",
+          "test_apply_post_processing_with_default_value"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_build_url_filter().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 728,
+          "last_line": 804,
+          "symbol": "BaseReportParser._build_url_filter"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_build_url_filter_with_date_and_data_type",
+          "test_build_url_filter_without_date"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_build_url_filter_with_date",
+          "test_build_url_filter_with_different_date_formats",
+          "test_build_url_filter_without_date",
+          "test_navigate_to_target_success"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_click_element().md",
+      "scope": "parser",
+      "disposition": "дубликат → ссылка",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1034,
+          "last_line": 1100,
+          "symbol": "BaseParser._click_element"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_click_element_falls_back_to_js_when_intercepted",
+          "test_click_element_with_wait",
+          "test_click_element_without_wait"
+        ]
+      },
+      "note": "Наследование из BaseParser, без локального override."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_combine_step_results().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1694,
+          "last_line": 1820,
+          "symbol": "BaseReportParser._combine_step_results"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_combine_step_results"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_execute_multi_step_processing().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 806,
+          "last_line": 877,
+          "symbol": "BaseReportParser._execute_multi_step_processing"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_execute_multi_step_processing",
+          "test_execute_multi_step_processing_stops_on_auth_required"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_execute_single_step().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 902,
+          "last_line": 973,
+          "symbol": "BaseReportParser._execute_single_step"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_execute_single_step_auth_required_when_login_redirect",
+          "test_execute_single_step_simple_processing"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_extract_standard_table_data().md",
+      "scope": "parser",
+      "disposition": "дубликат → ссылка",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1979,
+          "last_line": 2084,
+          "symbol": "BaseParser._extract_standard_table_data"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_extract_standard_table_data",
+          "test_extract_standard_table_data_with_regex"
+        ]
+      },
+      "note": "Наследование из BaseParser, без локального override."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_extract_value_by_config().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1877,
+          "last_line": 1939,
+          "symbol": "BaseReportParser._extract_value_by_config"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_extract_value_by_config"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_strict_dom_extraction.py": [
+          "test_empty_counter_is_error_not_zero",
+          "test_not_required_keeps_old_default",
+          "test_real_zero_stays_zero"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_get_checkbox_state().md",
+      "scope": "parser",
+      "disposition": "дубликат → ссылка",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1570,
+          "last_line": 1594,
+          "symbol": "BaseParser._get_checkbox_state"
+        }
+      ],
+      "nearby_tests": {},
+      "note": "Наследование из BaseParser, без локального override."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_get_common_url_prefix().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 2050,
+          "last_line": 2183,
+          "symbol": "BaseReportParser._get_common_url_prefix"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_get_common_url_prefix",
+          "test_get_common_url_prefix_empty_list",
+          "test_get_common_url_prefix_single_url"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_get_current_timestamp().md",
+      "scope": "parser",
+      "disposition": "исторический указатель",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 733,
+          "last_line": 747,
+          "symbol": "OzonReportParser._get_current_timestamp"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_get_current_timestamp_custom_format",
+          "test_get_current_timestamp_format"
+        ]
+      },
+      "note": "Символ в этом классе отсутствует; найден в потомке."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_get_current_user().md",
+      "scope": "parser",
+      "disposition": "дубликат → ссылка",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1553,
+          "last_line": 1566,
+          "symbol": "BaseParser._get_current_user"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_get_current_user"
+        ]
+      },
+      "note": "Наследование из BaseParser, без локального override."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_get_default_browser_user_data_dir().md",
+      "scope": "parser",
+      "disposition": "дубликат → ссылка",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1302,
+          "last_line": 1324,
+          "symbol": "BaseParser._get_default_browser_user_data_dir"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_get_default_browser_user_data_dir"
+        ]
+      },
+      "note": "Наследование из BaseParser, без локального override."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_handle_nested_processing().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1389,
+          "last_line": 1488,
+          "symbol": "BaseReportParser._handle_nested_processing"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_handle_nested_processing"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_handle_simple_extraction().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1231,
+          "last_line": 1267,
+          "symbol": "BaseReportParser._handle_simple_extraction"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_handle_simple_extraction"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_strict_dom_extraction.py": [
+          "test_simple_step_reports_error_instead_of_zero"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_handle_table_extraction().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1269,
+          "last_line": 1312,
+          "symbol": "BaseReportParser._handle_table_extraction"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_handle_table_extraction"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_handle_table_nested_extraction().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1314,
+          "last_line": 1387,
+          "symbol": "BaseReportParser._handle_table_nested_extraction"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_handle_table_nested_extraction"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_strict_dom_extraction.py": [
+          "test_empty_carriage_counter_is_error",
+          "test_empty_table_is_real_zero",
+          "test_failed_carriage_page_is_error_not_skip",
+          "test_login_redirect_in_nested_is_auth_error",
+          "test_missing_table_is_error",
+          "test_non_strict_keeps_skipping"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_parse_arguments().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 112,
+          "last_line": 137,
+          "symbol": "BaseReportParser._parse_arguments"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_parse_arguments_with_report_date",
+          "test_parse_arguments_without_report_date"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_replace_placeholders_recursive().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1632,
+          "last_line": 1692,
+          "symbol": "BaseReportParser._replace_placeholders_recursive"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_replace_placeholders_recursive_dict",
+          "test_replace_placeholders_recursive_list",
+          "test_replace_placeholders_recursive_string"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_terminate_browser_processes().md",
+      "scope": "parser",
+      "disposition": "дубликат → ссылка",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 1181,
+          "last_line": 1260,
+          "symbol": "BaseParser._terminate_browser_processes"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_terminate_browser_processes",
+          "test_terminate_browser_processes_exception",
+          "test_terminate_browser_processes_skips_sleep_when_nothing_killed",
+          "test_terminate_browser_processes_with_custom_executable"
+        ]
+      },
+      "note": "Наследование из BaseParser, без локального override."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_update_config_for_step().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1195,
+          "last_line": 1229,
+          "symbol": "BaseReportParser._update_config_for_step"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_update_config_for_step"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/_update_execution_date().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 139,
+          "last_line": 163,
+          "symbol": "BaseReportParser._update_execution_date"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_update_execution_date_from_args",
+          "test_update_execution_date_from_config",
+          "test_update_execution_date_from_current_time"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/extract_report_data().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 181,
+          "last_line": 190,
+          "symbol": "BaseReportParser.extract_report_data"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_get_report_schema_with_custom_keys",
+          "test_report_schema_with_custom_supported_types"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_extract_report_data_exception_handling",
+          "test_extract_report_data_includes_location_info"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/format_report_output().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 520,
+          "last_line": 631,
+          "symbol": "BaseReportParser.format_report_output"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_format_report_output_json",
+          "test_format_report_output_xml_with_custom_item_prefix",
+          "test_format_report_output_xml_with_custom_root"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/get_common_report_info().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 1941,
+          "last_line": 2048,
+          "symbol": "BaseReportParser.get_common_report_info"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_get_common_report_info"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/get_report_type().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 168,
+          "last_line": 177,
+          "symbol": "BaseReportParser.get_report_type"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_get_report_schema_with_custom_keys",
+          "test_report_schema_with_custom_supported_types"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/navigate_to_target().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 2252,
+          "last_line": 2411,
+          "symbol": "BaseReportParser.navigate_to_target"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_get_report_schema_with_custom_keys",
+          "test_navigate_to_target_basic",
+          "test_report_schema_with_custom_supported_types"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_navigate_to_target_ensure_pvz_failure",
+          "test_navigate_to_target_success"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/run_parser().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 377,
+          "last_line": 438,
+          "symbol": "BaseReportParser.run_parser"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_run_parser_setup_failure",
+          "test_run_parser_success"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_run_parser_batch_continues_after_single_date_failure",
+          "test_run_parser_batch_uses_single_browser_session",
+          "test_run_parser_raises_on_failed_run_status",
+          "test_run_parser_with_strict_validation"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/save_report().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": 633,
+          "last_line": 723,
+          "symbol": "BaseReportParser.save_report"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_save_report_with_custom_encoding",
+          "test_save_report_with_custom_filename_template"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/BaseReportParser/setup_browser().md",
+      "scope": "parser",
+      "disposition": "дубликат → ссылка",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": 161,
+          "last_line": 262,
+          "symbol": "BaseParser.setup_browser"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_setup_browser",
+          "test_setup_browser_fallback_to_non_headless_on_startup_crash",
+          "test_setup_browser_no_fallback_for_non_signature_error"
+        ]
+      },
+      "note": "Наследование из BaseParser, без локального override."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/DEBUG_GUIDE.md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/base_parser.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/core/api_response_capture.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/parser_invocation.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {},
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/Implementations/README.md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/implementations/multi_step_ozon_parser.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": "MultiStepOzonParser"
+        },
+        {
+          "path": "scheduler_runner/utils/parser/implementations/ozon_available_pvz_parser.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": "OzonAvailablePvzParser"
+        }
+      ],
+      "nearby_tests": {},
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/MODERNIZATION_PLAN.md",
+      "scope": "parser",
+      "disposition": "историческая справка",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/api_response_capture.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/configs/base_configs/ozon_report_config.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {},
+      "note": "Исторический снимок сохраняется в исходном Git; явно отделён от текущего контракта."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/README.md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 59,
+          "last_line": 1077,
+          "symbol": "OzonReportParser"
+        },
+        {
+          "path": "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "сценарии по теме"
+        ]
+      },
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/__init__().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 62,
+          "last_line": 78,
+          "symbol": "OzonReportParser.__init__"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_parser.py": [
+          "test_init"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/_check_and_close_overlay().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 749,
+          "last_line": 854,
+          "symbol": "OzonReportParser._check_and_close_overlay"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_check_and_close_overlay_dismisses_notifications_first",
+          "test_check_and_close_overlay_uses_close_button_candidates",
+          "test_check_and_close_overlay_waits_out_backdrop_only_transition",
+          "test_check_and_close_overlay_waits_until_dialog_visible_then_closes",
+          "test_unclosable_overlay_dumps_artifacts_once"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/_click_close_button().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 1048,
+          "last_line": 1077,
+          "symbol": "OzonReportParser._click_close_button"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_click_close_button_does_not_wait_and_skips_hidden",
+          "test_click_close_button_returns_false_when_absent"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/_get_current_timestamp().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 733,
+          "last_line": 747,
+          "symbol": "OzonReportParser._get_current_timestamp"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_get_current_timestamp_custom_format",
+          "test_get_current_timestamp_format"
+        ]
+      },
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/_is_backdrop_active().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 998,
+          "last_line": 1046,
+          "symbol": "OzonReportParser._is_backdrop_active"
+        }
+      ],
+      "nearby_tests": {},
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/_is_overlay_present().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 905,
+          "last_line": 996,
+          "symbol": "OzonReportParser._is_overlay_present"
+        }
+      ],
+      "nearby_tests": {},
+      "note": "Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/ensure_correct_pvz().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 416,
+          "last_line": 426,
+          "symbol": "OzonReportParser.ensure_correct_pvz"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_api_pvz_correct_skips_overlays_and_dom",
+          "test_api_pvz_rejected_switch_is_logged",
+          "test_api_pvz_switch_not_applied_is_failure",
+          "test_api_pvz_switch_verified_by_fresh_stores_current",
+          "test_api_pvz_unavailable_falls_back_to_dom",
+          "test_dom_mode_uses_dom_path",
+          "test_ensure_correct_pvz_exception_handling",
+          "test_ensure_correct_pvz_no_required_pvz_in_config",
+          "test_ensure_correct_pvz_with_different_pvz_failure",
+          "test_ensure_correct_pvz_with_different_pvz_success",
+          "test_ensure_correct_pvz_with_matching_pvz"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/extract_report_data().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 688,
+          "last_line": 731,
+          "symbol": "OzonReportParser.extract_report_data"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_get_report_schema_with_custom_keys",
+          "test_report_schema_with_custom_supported_types"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_extract_report_data_exception_handling",
+          "test_extract_report_data_includes_location_info"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/get_current_pvz().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 235,
+          "last_line": 295,
+          "symbol": "OzonReportParser.get_current_pvz"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_get_current_pvz_exception_handling",
+          "test_get_current_pvz_fallback_selectors",
+          "test_get_current_pvz_no_selectors",
+          "test_get_current_pvz_success"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/navigate_to_target().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 644,
+          "last_line": 686,
+          "symbol": "OzonReportParser.navigate_to_target"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_base_report_parser.py": [
+          "test_get_report_schema_with_custom_keys",
+          "test_navigate_to_target_basic",
+          "test_report_schema_with_custom_supported_types"
+        ],
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_navigate_to_target_ensure_pvz_failure",
+          "test_navigate_to_target_success"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/OzonReportParser/set_pvz().md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/core/ozon_report_parser.py",
+          "first_line": 297,
+          "last_line": 384,
+          "symbol": "OzonReportParser.set_pvz"
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_ozon_report_parser.py": [
+          "test_set_pvz_exception_handling",
+          "test_set_pvz_missing_selectors",
+          "test_set_pvz_success"
+        ]
+      },
+      "note": "Ручная проверка существенных веток; Сигнатура и имя по AST."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/ParserInvocation/README.md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/parser_invocation.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": "ParserInvocation"
+        },
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": "batch lifecycle"
+        },
+        {
+          "path": "scheduler_runner/utils/parser/core/tests/test_pvz_restore.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/parser/core/tests/test_pvz_restore.py": [
+          "сценарии по теме"
+        ]
+      },
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/README.md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/parser_invocation.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/configs/base_configs/ozon_report_config.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/core/base_report_parser.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {},
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/parser/docs/debug/README.md",
+      "scope": "parser",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/parser/docs/debug/api_recon.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/docs/debug/check_edge_remote_debugging.ps1",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/docs/debug/check_task_environment.cmd",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/docs/debug/kpi_last_dates.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/parser/tests/run_available_pvz_discovery_smoke.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": "parse_args"
+        },
+        {
+          "path": "scheduler_runner/utils/parser/tests/run_multi_pvz_multi_date_smoke.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": "parse_args"
+        },
+        {
+          "path": "scheduler_runner/utils/parser/tests/run_single_date_smoke.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": "parse_args"
+        },
+        {
+          "path": "scheduler_runner/utils/parser/tests/run_single_pvz_batch_smoke.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": "parse_args"
+        }
+      ],
+      "nearby_tests": {},
+      "note": "Код, ближайшие тесты и конфигурация сверены статически. CLI-параметры сверены по add_argument без запуска."
+    },
+    {
+      "page": "scheduler_runner/utils/uploader/docs/CoreClasses.md",
+      "scope": "utils",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/uploader/core/base_uploader.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/core/base_report_uploader.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/core/tests/test_base_uploader.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/core/tests/test_base_report_uploader.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/uploader/core/tests/test_base_report_uploader.py": [
+          "сценарии по теме"
+        ],
+        "scheduler_runner/utils/uploader/core/tests/test_base_uploader.py": [
+          "сценарии по теме"
+        ]
+      },
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/uploader/docs/Implementations/GoogleSheetsUploader.md",
+      "scope": "utils",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/uploader/implementations/google_sheets_uploader.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/core/tests/test_google_sheets_uploader.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/core/tests/test_google_sheets_batch_upsert.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/uploader/core/tests/test_google_sheets_batch_upsert.py": [
+          "сценарии по теме"
+        ],
+        "scheduler_runner/utils/uploader/core/tests/test_google_sheets_uploader.py": [
+          "сценарии по теме"
+        ]
+      },
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/uploader/docs/Interface.md",
+      "scope": "utils",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/uploader/interface.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/core/providers/google_sheets/google_sheets_core.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": "GoogleSheetsReporter.check_missing_items"
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/core/tests/test_google_sheets_coverage_check.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/uploader/core/tests/test_google_sheets_coverage_check.py": [
+          "test_check_missing_items_anomalies_detection",
+          "test_check_missing_items_batch_get_called_once",
+          "test_check_missing_items_date_from_greater_than_to",
+          "test_check_missing_items_date_range_invalid_format",
+          "test_check_missing_items_delegation",
+          "test_check_missing_items_duplicates_detection",
+          "test_check_missing_items_fallback_to_unique_keys_without_config_mutation",
+          "test_check_missing_items_forwards_kwargs",
+          "test_check_missing_items_max_expected_keys_exceeded",
+          "test_check_missing_items_missing_columns_non_strict_headers",
+          "test_check_missing_items_missing_columns_strict_headers",
+          "test_check_missing_items_multiple_pvz",
+          "test_check_missing_items_normalization_strip_lower_str",
+          "test_check_missing_items_not_connected",
+          "test_check_missing_items_read_cells_est_formula",
+          "test_check_missing_items_success",
+          "test_check_missing_items_unique_key_columns_not_covered",
+          "сценарии по теме"
+        ]
+      },
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/uploader/docs/Providers/GoogleSheets/Components.md",
+      "scope": "utils",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/uploader/core/providers/google_sheets/google_sheets_core.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/core/providers/google_sheets/google_sheets_data_models.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/core/tests/test_google_sheets_quota_retry.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/core/tests/test_google_sheets_formula_columns.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/core/tests/test_google_sheets_coverage_check.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {
+        "scheduler_runner/utils/uploader/core/tests/test_google_sheets_coverage_check.py": [
+          "сценарии по теме"
+        ],
+        "scheduler_runner/utils/uploader/core/tests/test_google_sheets_formula_columns.py": [
+          "сценарии по теме"
+        ],
+        "scheduler_runner/utils/uploader/core/tests/test_google_sheets_quota_retry.py": [
+          "сценарии по теме"
+        ]
+      },
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    },
+    {
+      "page": "scheduler_runner/utils/uploader/docs/README.md",
+      "scope": "utils",
+      "disposition": "актуализировано",
+      "sources": [
+        {
+          "path": "scheduler_runner/utils/uploader/interface.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/implementations/google_sheets_uploader.py",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        },
+        {
+          "path": "scheduler_runner/utils/uploader/requirements.txt",
+          "first_line": null,
+          "last_line": null,
+          "symbol": ""
+        }
+      ],
+      "nearby_tests": {},
+      "note": "Код, ближайшие тесты и конфигурация сверены статически."
+    }
+  ],
+  "smoke_cli_ast": [
+    {
+      "path": "scheduler_runner/utils/parser/tests/run_available_pvz_discovery_smoke.py",
+      "arguments": [
+        {
+          "options": [
+            "--pvz"
+          ],
+          "line": 10,
+          "parameters": {
+            "default": "PVZ_ID"
+          }
+        },
+        {
+          "options": [
+            "--pretty"
+          ],
+          "line": 11,
+          "parameters": {
+            "action": "'store_true'"
+          }
+        },
+        {
+          "options": [
+            "--save_to_file"
+          ],
+          "line": 12,
+          "parameters": {
+            "action": "'store_true'"
+          }
+        }
+      ]
+    },
+    {
+      "path": "scheduler_runner/utils/parser/tests/run_multi_pvz_multi_date_smoke.py",
+      "arguments": [
+        {
+          "options": [
+            "--pvz"
+          ],
+          "line": 21,
+          "parameters": {
+            "action": "'append'",
+            "default": "None"
+          }
+        },
+        {
+          "options": [
+            "--execution_date"
+          ],
+          "line": 27,
+          "parameters": {
+            "action": "'append'",
+            "default": "None"
+          }
+        },
+        {
+          "options": [
+            "--pvz_dates"
+          ],
+          "line": 33,
+          "parameters": {
+            "action": "'append'",
+            "default": "None"
+          }
+        },
+        {
+          "options": [
+            "--parser_api"
+          ],
+          "line": 39,
+          "parameters": {
+            "choices": "['legacy', 'new']",
+            "default": "'legacy'"
+          }
+        },
+        {
+          "options": [
+            "--pretty"
+          ],
+          "line": 45,
+          "parameters": {
+            "action": "'store_true'"
+          }
+        }
+      ]
+    },
+    {
+      "path": "scheduler_runner/utils/parser/tests/run_single_date_smoke.py",
+      "arguments": [
+        {
+          "options": [
+            "--pvz"
+          ],
+          "line": 22,
+          "parameters": {
+            "required": "True"
+          }
+        },
+        {
+          "options": [
+            "--execution_date"
+          ],
+          "line": 27,
+          "parameters": {
+            "required": "True"
+          }
+        },
+        {
+          "options": [
+            "--parser_api"
+          ],
+          "line": 32,
+          "parameters": {
+            "choices": "['legacy', 'new']",
+            "default": "'legacy'"
+          }
+        },
+        {
+          "options": [
+            "--pretty"
+          ],
+          "line": 38,
+          "parameters": {
+            "action": "'store_true'"
+          }
+        },
+        {
+          "options": [
+            "--data_source"
+          ],
+          "line": 43,
+          "parameters": {
+            "choices": "['dom', 'shadow', 'api_with_dom_fallback', 'api']",
+            "default": "None"
+          }
+        }
+      ]
+    },
+    {
+      "path": "scheduler_runner/utils/parser/tests/run_single_pvz_batch_smoke.py",
+      "arguments": [
+        {
+          "options": [
+            "--pvz"
+          ],
+          "line": 21,
+          "parameters": {
+            "required": "True"
+          }
+        },
+        {
+          "options": [
+            "--execution_date"
+          ],
+          "line": 26,
+          "parameters": {
+            "action": "'append'",
+            "required": "True"
+          }
+        },
+        {
+          "options": [
+            "--parser_api"
+          ],
+          "line": 32,
+          "parameters": {
+            "choices": "['legacy', 'new']",
+            "default": "'legacy'"
+          }
+        },
+        {
+          "options": [
+            "--pretty"
+          ],
+          "line": 38,
+          "parameters": {
+            "action": "'store_true'"
+          }
+        }
+      ]
+    }
+  ]
+}

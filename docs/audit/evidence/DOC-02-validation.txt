@@ -1,0 +1,8 @@
+LINKS: 42 local hrefs valid in 6 Markdown documents.
+TIMING: four copied Markdown assertions and midnight/once boundaries passed.
+XML: all three templates parsed and matching values asserted; no Windows commands run.
+Задача 'Synthetic' завершилась с ошибкой
+[WARNING] Не удалось импортировать scheduler_runner.tasks.reports.config.scripts.kpi_failover_state_google_sheets_config: No module named 'gspread'
+CLI/config: argument parsing, INI mode/ID, process PVZ_CONFIG_PATH and .env priority passed.
+RUNNER: case-insensitive filter, regular skip, explicit forced launch arguments, simulated failure passed.
+SUBPROCESS: mocked process success marked and duplicate suppressed in the same window.

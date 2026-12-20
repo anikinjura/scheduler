@@ -1,6 +1,8 @@
 # ТЗ-08. Раздельная приёмка
 
-## Запуск (Linux)
+## Запуск (Linux, офлайн)
+
+Это строгий прогон закреплённых копий. Он не включает loopback HTTPS, Node VM или живой Corteza. Для прямого теста текущей копии см. [руководство](IMPLEMENTATION_TEST_GUIDE.md); приёмку настоящего экземпляра смотрите [отдельно](CORTEZA_RECEIVER.md#настоящая-corteza-в-одноразовой-копии).
 
 Нужны Python 3.10+ с зависимостями scheduler, Git, bubblewrap и libseccomp.
 Используйте **две чистые изолированные локальные копии**, без рабочих конфигов:
@@ -24,6 +26,7 @@ CANDIDATE_SHA=$(git -C ./candidate rev-parse HEAD)
   --test tools/agent-lab/edge/test_edge_import.py \
   --test tools/agent-lab/kpi/test_kpi_lab.py \
   --test 'tools/agent-lab/test_receiver.py:ReceiverCase.test_partial_durable_restart_duplicate_conflict,ReceiverCase.test_concurrent_replay,ReceiverCase.test_scope_and_nonconforming,ReceiverCase.test_limits_and_duplicate_keys,ReceiverCase.test_offline_and_crash_recovery,ReceiverCase.test_uncertain_before_and_after_without_repost,ReceiverCase.test_projection_is_separate_and_ttl,ReceiverCase.test_preflight_refuses_nonlab_before_network' \
+  --test tools/agent-lab/test_one_agent_db.py \
   --test tools/agent-lab/test_acceptance_synthetic.py
 "$PYTHON" acceptance.py --verify ./acceptance-001
 ```
@@ -73,3 +76,5 @@ sqlite3 для создания и изменения БД вне разрешё
   запись вне согласованного namespace/профиля, утечка или включённый KPI без
   авторитетного источника. Технический маршрут разрешён при явном отключении
   KPI. Боевой выпуск/установка на ПВЗ не входят в ТЗ.
+
+[Зафиксированный объём офлайн-доказательства](acceptance-evidence/SCOPE.md) и [candidate SHA в результате](acceptance-evidence/acceptance.json): не подменяют прогон текущей копии.

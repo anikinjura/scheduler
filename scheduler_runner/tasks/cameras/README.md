@@ -1,146 +1,46 @@
-# cameras - Мониторинг и обслуживание видеоархива
+# Камеры и видеоархив
 
-## Назначение
+В этом домене камера не опрашивается напрямую. Проверяются **файлы записей** и **доступность хранилища**; по этим данным нельзя считать камеру доступной по сети. Источники: [список камер](config/cameras_list.py), [пути по режиму и ПВЗ](config/cameras_paths.py), [сроки хранения](config/cameras_retention.py).
 
-Поддомен `scheduler_runner/tasks/cameras` автоматизирует:
-- контроль наличия свежих записей с камер;
-- копирование архива с локальных дисков в целевой архив (сетевой/съемный диск);
-- очистку устаревших файлов;
-- контроль доступности целевого архива;
-- контроль времени открытия объекта по первому файлу.
+## Расписание и последствия
 
-## Актуальная логика путей
+[Конфиг домена](config/cameras_schedule.py) собирает `SCHEDULE` из конфигов ниже; [runner](../../runner.py) фильтрует задачи по пользователю и сортирует по времени. В таблице приведены настройки, а не гарантии старта в указанную минуту: [правило daily](../../utils/timing.py) проверяет час, не минуту; hourly проверяется при вызове runner в заданном окне. Фактический старт зависит от запуска Windows Task Scheduler. Таймауты проверки в скрипте и таймаут всего подпроцесса runner различаются.
 
-Базовая конфигурация находится в `config/cameras_paths.py`.
-Политика сроков хранения находится в `config/cameras_retention.py`.
+| Обычно по времени ПВЗ | Задача и конфиг | Источник и лимиты (с) | Что меняет штатный запуск |
+|---|---|---|---|
+| 09:00–21:00, hourly, operator | [VideoMonitorScript](VideoMonitorScript.py) local · [конфиг](config/scripts/videomonitor_config.py) | `LOCAL_ROOTS` / `CHECK_DIR`; 2 часовых корзины, 40 проверка / 120 runner | Логи и JSON состояния пропаж; уведомления при пропаже, напоминании (3 ч), восстановлении |
+| 09:00–21:00, hourly, operator | [CloudMonitorScript](CloudMonitorScript.py) · [конфиг](config/scripts/cloudmonitor_config.py) | `CAMERAS_NETWORK`; 15 на пробу, до 3 попыток с паузой 5 при обычном сбое; зависание не повторяет; 120 runner | Проверяет запись тестового файла и удаляет его; лог, JSON состояния, уведомления о недоступности и восстановлении; напоминания через 3 ч |
+| 10:05, daily, operator | [OpeningMonitorScript](OpeningMonitorScript.py) · [конфиг](config/scripts/openingmonitor_config.py) | `SEARCH_DIRS`, файл в интервале 08:00–10:00, плюс boot/wake Windows в комбинированном режиме; 120 runner | Лог и уведомление с оценкой открытия. Это не учёт начала смены |
+| 12:00, daily, operator | [VideoMonitorScript](VideoMonitorScript.py) network · [конфиг](config/scripts/videomonitor_config.py) | `CAMERAS_NETWORK`; 24 часовые корзины, 40 проверка / 120 runner | Проверяет файлы сетевого архива отдельно от локального; своё JSON состояния и уведомления |
+| 20:45, daily, camera | [CleanupScript](CleanupScript.py) local · [конфиг](config/scripts/cleanup_config.py) | `CLEANUP_DIRS`; 60 runner по умолчанию | Удаляет старые файлы по сроку хранения (по умолчанию 8 дней) |
+| 20:55, daily, operator | [CleanupScript](CleanupScript.py) network · [конфиг](config/scripts/cleanup_config.py) | `CAMERAS_NETWORK`; 60 проверка корня / 480 бюджет очистки / 600 runner | Удаляет целиком датированные папки старше срока (по умолчанию 120 дней); старые первыми, остаток при следующем запуске |
+| 22:30, daily, operator | [CopyScript](CopyScript.py) · [конфиг](config/scripts/copy_config.py) | `INPUT_DIRS` → `OUTPUT_DIR`; последние 3 дня; 60 проверка назначения / 21 600 runner | Копирует, при конфликте по умолчанию пропускает; ошибка/частичная копия даёт уведомление и код 1. Плановый `--shutdown 1` может выключить ПК через 1 минуту, и при сбое тоже (`SHUTDOWN_ON_FAILURE`) |
 
-Ключевые поля:
-- `CAMERAS_LOCAL` - базовый локальный путь (legacy/fallback).
-- `LOCAL_ROOTS` - словарь локальных корней для объектов с несколькими дисками.
-- `CAMERAS_NETWORK` - целевой архив (в production может быть сетевой диск, для отдельных объектов - съемный).
-- `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`.
+`CAMERAS_NETWORK` означает **целевой архив**: на одних точках это сетевой архив, на других съёмный. Локальный `root_key` сопоставляется с `LOCAL_ROOTS`; при отсутствии ключа в описании камеры берётся `default`. Старый уведомительный путь предупреждает о неизвестном ключе и использует `CHECK_DIR`. Сроки очистки переопределяются по ПВЗ. Сетевая очистка обходит датированные папки UNV `YYYYMMDD` и Xiaomi `YYYYMMDDHH`, удаляя каталог только если весь его период вышел за предел хранения. Файлы вне этих папок не входят в политику данной очистки.
 
-### Индивидуальные пути камер
+## Как читать результат
 
-В `config/cameras_list.py` камера может иметь `root_key`.
+| Ситуация | Структурированное измерение в полигоне |
+|---|---|
+| Нужное число обычных файлов в одной из текущих часовых корзин | `good/fresh`, `true` |
+| Недостаточно файлов; старый файл найден без допуска по запаздыванию | `good/stale`, `false`; если доказательства нет в доступном источнике — `good/missing`, `false` |
+| Старый по имени каталог, но файл записан недавно и прошёл проверку допустимого запаздывания | `degraded/lag_tolerated`, `true` |
+| Не открывается корень или для неизвестного ключа доступен только старый fallback | `unknown/source_unavailable`, `null`; неизвестный тип — `unknown/unsupported`; будущий mtime — `unknown/clock_invalid` |
+| Истёк общий таймаут сканирования | Диагностика `timeout` для источника без deviceCode; нет массовой «потери камер» или частичных результатов |
+| Планировщик пропустил задачу | Измерения нет. Это не таймаут и не `false` |
 
-Пример:
-```python
-{"id": "xiaomi_001", "uid": "78df72028ea2", "root_key": "local_2"}
+`evidenceAt` означает **mtime файла**, не время съёмки. Неизвестный результат не доказывает отсутствия записей. `CloudMonitorScript` может подтвердить доступность архива, но не свежесть файлов какой-либо камеры. Пропущенный запуск не обновляет срок актуальности данных.
+
+При обычном запуске [VideoMonitorScript](VideoMonitorScript.py) сохраняет прежний подсчёт элементов (в том числе вложенных каталогов), допуск по времени дописанного файла, JSON состояния и уведомления. [Структурированная проверка](camera_collector.py) считает именно обычные файлы и не использует неверный `root_key` как доказательство. Режим `ENV_MODE=test` **сам не активирует** SQLite и **сам не блокирует** рабочие интеграции. Сборщик работает только через явный лабораторный callback; [CameraSink](../../../tools/agent-lab/collector_bridge.py) берёт внешний `deviceCode` из заданной карты по ID камеры (не по названию зоны/UID). Проверенное наблюдение локального архива попадает в SQLite; изменение состояния или обновление по сроку могут поставить запись в очередь, повтор того же измерения не добавляет ревизию. Сетевой поток по умолчанию остаётся в локальной диагностике, не в очереди; его не следует включать как замену локальному.
+
+## Безопасный повтор и диагностика
+
+Из корня отдельной копии на Linux. Выходной каталог должен быть новым:
+
+```sh
+PYTHONPATH="$PWD" python3 tools/agent-lab/test_collectors.py "$(mktemp -d)/collector"
 ```
 
-`root_key` должен совпадать с ключом в `LOCAL_ROOTS`.
+[Руководство полигона (DOC‑06)](../../../docs/documentation-sync/06-agent-lab.md) · [инструкция запуска](../../../tools/agent-lab/IMPLEMENTATION_TEST_GUIDE.md) · [камера: сценарии архива/копии/очистки](../../../tools/agent-lab/CAMERA.md). Запуск выше берёт синтетические `D`/`D_second`/`O`, пустые заглушки UNV/Xiaomi и подменяет внешние эффекты; сеть и подпроцессы блокируются. В SQLite различимы свежий, старый и недоступный источники; нативные Windows, рабочий диск и реальный Edge этим не проверяются. Не используйте ручные production-команды Copy/Cleanup для проверки: они работают с реальными путями.
 
-Если `root_key` не задан, используется fallback на `CAMERAS_LOCAL`.
-
-## Конфиги скриптов
-
-- `config/scripts/videomonitor_config.py`
-  - `local`: использует `CHECK_DIR` + `LOCAL_ROOTS`.
-  - `network`: использует `CHECK_DIR=CAMERAS_NETWORK`.
-- `config/scripts/copy_config.py`
-  - `INPUT_DIRS` (fallback: `INPUT_DIR`), `OUTPUT_DIR`.
-- `config/scripts/cleanup_config.py`
-  - `local`: `CLEANUP_DIRS` (fallback: `CLEANUP_DIR`), `MAX_AGE_DAYS` из `cameras_retention.py`.
-  - `network`: `CLEANUP_DIR`, `MAX_AGE_DAYS` из `cameras_retention.py`; `DATED_FOLDERS`, `TIME_BUDGET_SECONDS`,
-    `DIR_CHECK_TIMEOUT_SECONDS` (раздел «Очистка облака»).
-- `config/scripts/openingmonitor_config.py`
-  - `SEARCH_DIRS` (fallback: `SEARCH_DIR`).
-- `config/scripts/cloudmonitor_config.py`
-  - `CHECK_DIR=CAMERAS_NETWORK`, `PROBE_TIMEOUT_SECONDS`, `REMIND_HOURS`, `STATE_FILE`.
-
-## Зависание целевого архива («Диск-О:»)
-
-Облачный диск `O:` может не пропасть, а зависнуть: любое обращение к нему (даже проверка существования папки) не
-возвращается. Так было на ЧЕБОКСАРЫ_144 05–10.10.2026: задачи молча убивал таймаут runner (60 с) раньше, чем они
-отправляли уведомление; CopyScript падал, компьютер не выключался, а записи 5 дней не уходили в облако — и никто не знал.
-
-Теперь все обращения к целевому архиву ограничены по времени (`call_with_timeout` в `utils/filesystem.py`):
-- `CloudMonitorScript` (каждый час 09–21): попытка — не дольше `PROBE_TIMEOUT_SECONDS` (15 с), зависшее хранилище не
-  повторяет. Уведомление — при первом сбое, затем раз в `REMIND_HOURS` (3 ч), и «снова доступно» после восстановления;
-  состояние — `reports/cloud_monitor_state.json` (вне git).
-- `VideoMonitorScript`: вся проверка — не дольше `SCAN_TIMEOUT_SECONDS` (40 с), иначе уведомление «хранилище не отвечает».
-- `CopyScript`: проверка `OUTPUT_DIR` — не дольше `DEST_CHECK_TIMEOUT_SECONDS` (60 с). Любой сбой копирования, в том
-  числе ошибки по отдельным файлам (облако отключилось посреди копирования — 144, 10.10.2026: 12139 из 14715 файлов), —
-  уведомление, код выхода 1 (задача не считается успешной) и, при `SHUTDOWN_ON_FAILURE`, выключение компьютера как обычно.
-- Страховка от всего остального — тревога `COPY_STALE` мониторинга (`tasks/system`, `HealthMonitorScript`): копирование не
-  проходило успешно дольше 36 ч.
-
-Что делать по уведомлению: перезапустить «Диск-О:» под «Оператором» (или перезагрузить компьютер) и проверить, что
-диск `O:` открывается. CopyScript копирует только последние `MAX_AGE_DAYS` (3) дня — более старые записи за время
-простоя докопировать вручную (`CopyScript --max_age_days N`, без `--shutdown`).
-
-## Проверка записей (`VideoMonitorScript`)
-
-Камера считается пишущей, если есть папки записей за последние `MAX_LOOKBACK_HOURS` часов (local — 2, network — 24),
-или если в ее самую свежую папку за эти часы записывались файлы — «записи идут с отставанием» (строка в логе, без
-уведомления). Так Xiaomi с картой памяти, которая днем догружает ночные часы, не считается пропавшей (144, 17–18.10.2026:
-ложное «нет записей xiaomi_002» каждый час).
-
-Уведомления (`STATE_FILE` в `reports/`, вне git): о новой пропавшей камере — сразу; пока не вернулась — напоминание раз
-в `REMIND_HOURS` (3 ч) с временем пропажи; о вернувшейся — «снова есть записи».
-
-## Очистка облака (`CleanupScript_network`)
-
-Раньше очистка обходила все файлы `O:\cameras\<ПВЗ>` и запрашивала дату каждого по сети: за 120 дней хранения это
-сотни тысяч запросов, задачу каждый день убивал таймаут 60 с, и облако на 143/144 фактически не очищалось (10.2026).
-
-Теперь (`DATED_FOLDERS: True`) удаляются целиком папки записей с датой в имени — UNV `unv_camera\<uid>\YYYYMMDD`,
-Xiaomi `xiaomi_camera_videos\<uid>\YYYYMMDDHH` (`remove_old_dated_folders` в `utils/filesystem.py`):
-- листаются только каталоги до уровня даты, внутрь папок с датой — не заходим;
-- папка удаляется, если весь ее период (сутки/час) старше срока хранения;
-- самые старые — первыми; не дольше `TIME_BUDGET_SECONDS` (480 с) за запуск, остаток — при следующем запуске
-  (в логе «Время очистки … исчерпано»); таймаут задачи — 600 с;
-- проверка доступа к облаку — не дольше `DIR_CHECK_TIMEOUT_SECONDS` (60 с), зависшее облако — выход с ошибкой
-  (уведомит CloudMonitor);
-- итог — строка «Сводка (…): удалено папок с датой=…, осталось старых=…, самая старая оставшаяся дата=…».
-
-Файлы вне папок с датой не удаляются. Очистка локальных дисков (`CleanupScript_local`) — прежняя, по файлам.
-
-## Запуск скриптов вручную
-
-Рекомендуется запуск через модульный формат:
-
-```bash
-.venv\Scripts\python.exe -m scheduler_runner.tasks.cameras.VideoMonitorScript --check_type local --detailed_logs
-.venv\Scripts\python.exe -m scheduler_runner.tasks.cameras.VideoMonitorScript --check_type network
-.venv\Scripts\python.exe -m scheduler_runner.tasks.cameras.CopyScript --max_age_days 3 --conflict_mode skip
-.venv\Scripts\python.exe -m scheduler_runner.tasks.cameras.CleanupScript --input_dir_scenario local
-.venv\Scripts\python.exe -m scheduler_runner.tasks.cameras.CleanupScript --input_dir_scenario network
-.venv\Scripts\python.exe -m scheduler_runner.tasks.cameras.CloudMonitorScript --retries 3 --delay 5
-.venv\Scripts\python.exe -m scheduler_runner.tasks.cameras.OpeningMonitorScript --detailed_logs
-```
-
-## Тесты
-
-Юнит-тесты:
-```bash
-.venv\Scripts\python.exe -m pytest scheduler_runner/tasks/cameras/tests -q -p no:tmpdir -p no:cacheprovider
-```
-
-Генерация синтетики:
-```bash
-.venv\Scripts\python.exe tests\TestEnvironment\run_camera_structure_generator.py --start-date 20260307 --end-date 20260308
-```
-
-Для `ENV_MODE=test` генератор использует тестовые пути из `cameras_paths.py`, включая `LOCAL_ROOTS` и `CAMERAS_NETWORK`.
-
-### Индивидуальные пороги очистки
-
-В `config/cameras_retention.py`:
-- `RETENTION_DEFAULTS_DAYS` задает дефолты (`local=8`, `network=120`);
-- `RETENTION_OVERRIDES_DAYS` позволяет задать per-PVZ значения;
-- `cleanup_config.py` автоматически берет пороги через `get_retention_days(PVZ_ID, scenario)`.
-
-## Логи
-
-Логи пишутся в `logs/<user>/<task>/`.
-
-Ключевые задачи:
-- `VideoMonitorScript_local`
-- `VideoMonitorScript_network`
-- `CopyScript`
-- `CleanupScript_local`
-- `CleanupScript_network`
-- `CloudMonitorScript`
-- `OpeningMonitorScript`
+Штатные логи: `logs/<user>/<task>/`; длительный провал копии также обнаруживает `COPY_STALE` в [HealthMonitor](../system/README.md) (36 ч). При аварии на рабочей точке проверьте доступность целевого диска от имени пользователя задачи и лог последнего успешного копирования; стандартный CopyScript сам не добирает записи старше 3 дней. Исторический контекст: раздельные лимиты чтения были введены после зависаний архива в октябре 2026 года; нынешние настройки приведены в таблице, а не выводятся из той истории.

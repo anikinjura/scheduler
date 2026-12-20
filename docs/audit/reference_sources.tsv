@@ -1,0 +1,44 @@
+путь	тип	проверка
+.env.example	example	источник/артефакт проверки; не предписывает менять код или данные
+docs/imaging/after_deploy.ps1	ps1	источник/артефакт проверки; не предписывает менять код или данные
+docs/imaging/prepare_image.ps1	ps1	источник/артефакт проверки; не предписывает менять код или данные
+docs/remote_access/open_pvz.ps1	ps1	источник/артефакт проверки; не предписывает менять код или данные
+docs/remote_access/setup_openssh_server.ps1	ps1	источник/артефакт проверки; не предписывает менять код или данные
+docs/Задачи camera.xml	xml	источник/артефакт проверки; не предписывает менять код или данные
+docs/Задачи operator.xml	xml	источник/артефакт проверки; не предписывает менять код или данные
+docs/Задачи system.xml	xml	источник/артефакт проверки; не предписывает менять код или данные
+requirements.txt	txt	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/tasks/reports/storage/INFRASTRUCTURE_CustomFormulas.gs	gs	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/tasks/reports/storage/INFRASTRUCTURE_SHEET_SETUP.gs	gs	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/tasks/reports/storage/INFRASTRUCTURE_failover_apps_script_try_claim.gs	gs	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/tasks/system/apps_script/health_watchdog.gs	gs	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/tasks/system/health_probe.ps1	ps1	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/utils/notifications/requirements.txt	txt	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/utils/parser/docs/debug/browser_counter_probe.js	js	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/utils/parser/docs/debug/browser_overlay_probe.js	js	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/utils/parser/docs/debug/browser_pvz_dropdown_probe.js	js	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/utils/parser/docs/debug/browser_selectors_probe.js	js	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/utils/parser/docs/debug/check_edge_remote_debugging.ps1	ps1	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/utils/parser/docs/debug/check_task_environment.cmd	cmd	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/utils/parser/requirements.txt	txt	источник/артефакт проверки; не предписывает менять код или данные
+scheduler_runner/utils/uploader/requirements.txt	txt	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/acceptance-evidence/acceptance.json	json	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/acceptance-evidence/tz08-metrics.json	json	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/acceptance-evidence/tz08-scenarios.json	json	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/contracts/camera_examples.json	json	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/edge/edge-shift/daily.js	js	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/edge/edge-shift/manifest.json	json	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/edge/edge-shift/observe.js	js	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/edge/edge-shift/popup.html	html	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/edge/edge-shift/popup.js	js	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/edge/edge-shift/signals.js	js	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/edge/edge-shift/worker.js	js	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/edge/test_edge_exports.cjs	cjs	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/evidence/counts.json	json	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/evidence/journal.example.jsonl	jsonl	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/evidence/summary.json	json	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/native-fixture/evidence.json	json	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/native-fixture/import.cjs	cjs	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/native-fixture/projection.cjs	cjs	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/native-fixture/run.sh	sh	источник/артефакт проверки; не предписывает менять код или данные
+tools/agent-lab/sqlite/schema.sql	sql	источник/артефакт проверки; не предписывает менять код или данные
