@@ -1,0 +1,47 @@
+{
+  "commit": "f0fa3c08bbd969fddc37cae20be0b8d4a612c6d9",
+  "environment": "test",
+  "scheduled_runs": [
+    {
+      "domain": "camera",
+      "cycle": 1,
+      "status": "pass"
+    },
+    {
+      "domain": "health",
+      "cycle": 1,
+      "status": "pass"
+    },
+    {
+      "domain": "reports",
+      "cycle": 1,
+      "status": "pass"
+    },
+    {
+      "domain": "scheduler",
+      "cycle": 1,
+      "status": "pass"
+    },
+    {
+      "domain": "camera",
+      "cycle": 2,
+      "status": "pass"
+    },
+    {
+      "domain": "health",
+      "cycle": 2,
+      "status": "pass"
+    },
+    {
+      "domain": "reports",
+      "cycle": 2,
+      "status": "pass"
+    },
+    {
+      "domain": "scheduler",
+      "cycle": 2,
+      "status": "pass"
+    }
+  ],
+  "ok": true
+}
