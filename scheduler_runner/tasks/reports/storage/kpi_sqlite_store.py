@@ -97,6 +97,38 @@ _V2_INDEXES = (
          BEGIN SELECT RAISE(ABORT,'immutable outbox'); END""",
 )
 
+_V4_OUTBOX = """CREATE TABLE outbox_v4 (
+    message_id TEXT PRIMARY KEY NOT NULL,
+    stream TEXT NOT NULL CHECK(stream IN ('pvz_daily_kpi','technical_state','edge_capture_diagnostics')),
+    pvz TEXT, day TEXT, camera_key TEXT, edge_key TEXT, edge_schema_version INTEGER,
+    revision INTEGER NOT NULL, schema_version INTEGER, camera_schema_version INTEGER,
+    payload BLOB NOT NULL, queued_at_ms INTEGER NOT NULL, retry_at_ms INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'pending'
+      CHECK(state IN ('pending','leased','acked','quarantined')),
+    lease_token TEXT, lease_until_ms INTEGER, receipt_id TEXT, acked_at_ms INTEGER, last_error_code TEXT,
+    UNIQUE(pvz,day,revision), UNIQUE(camera_key,revision), UNIQUE(edge_key,revision),
+    FOREIGN KEY(pvz,day,revision) REFERENCES facts(pvz,day,revision),
+    FOREIGN KEY(camera_key,revision) REFERENCES camera_facts(entity_key,revision),
+    FOREIGN KEY(schema_version) REFERENCES profiles(version),
+    FOREIGN KEY(camera_schema_version) REFERENCES camera_profiles(version),
+    FOREIGN KEY(edge_key,revision) REFERENCES edge_summaries(entity_key,revision),
+    FOREIGN KEY(edge_schema_version) REFERENCES edge_wire_profiles(version),
+    CHECK((stream='pvz_daily_kpi' AND pvz IS NOT NULL AND day IS NOT NULL AND schema_version IS NOT NULL
+       AND camera_key IS NULL AND camera_schema_version IS NULL AND edge_key IS NULL AND edge_schema_version IS NULL)
+       OR (stream='technical_state' AND pvz IS NULL AND day IS NULL AND schema_version IS NULL
+       AND camera_key IS NOT NULL AND camera_schema_version IS NOT NULL AND edge_key IS NULL AND edge_schema_version IS NULL)
+       OR (stream='edge_capture_diagnostics' AND pvz IS NULL AND day IS NULL AND schema_version IS NULL
+           AND camera_key IS NULL AND camera_schema_version IS NULL AND edge_key IS NOT NULL AND edge_schema_version IS NOT NULL)),
+    CHECK((state='leased' AND lease_token IS NOT NULL AND lease_until_ms IS NOT NULL)
+       OR (state<>'leased' AND lease_token IS NULL AND lease_until_ms IS NULL)),
+    CHECK((state='acked' AND receipt_id IS NOT NULL AND acked_at_ms IS NOT NULL)
+       OR (state<>'acked' AND receipt_id IS NULL AND acked_at_ms IS NULL)))"""
+_V4_INDEXES = (*_V2_INDEXES[:2],
+    """CREATE TRIGGER outbox_immutable BEFORE UPDATE OF
+         message_id,stream,pvz,day,camera_key,revision,schema_version,camera_schema_version,edge_key,edge_schema_version,payload,queued_at_ms ON outbox
+         BEGIN SELECT RAISE(ABORT,'immutable outbox'); END""",
+)
+
 
 class StoreError(ValueError):
     """Fixed diagnostic code."""
@@ -229,7 +261,7 @@ class KPIStore:
     def _verify(self, db):
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if (db.execute("PRAGMA application_id").fetchone()[0] != self._application or
-                version not in ((1, 2) if self._stream == _KPI else (2,))):
+                version not in {_KPI:(1,2,3,4,5), _CAMERA:(2,3,4,5), "edge_capture_diagnostics":(4,5)}.get(self._stream,())):
             raise StoreError("unsupported_sqlite_schema")
         row = db.execute("SELECT mode,agent_code FROM binding WHERE id=1").fetchone()
         if row is None or tuple(row) != (self.mode, self.agent_code):
@@ -237,7 +269,7 @@ class KPIStore:
         return version
 
     def _scope(self, db):
-        return (" AND stream=?", (self._stream,)) if self._verify(db) == 2 else ("", ())
+        return (" AND stream=?", (self._stream,)) if self._verify(db) >= 2 else ("", ())
 
     def _check_queue_limit(self, db):
         scope, params = self._scope(db)
@@ -393,7 +425,7 @@ def migrate_camera_schema(store, backup_path):
             r"[A-Za-z0-9][A-Za-z0-9_.-]*\.sqlite", backup.name) or backup.is_reserved():
         raise StoreError("invalid_backup_location")
     with store._write() as db:
-        if store._verify(db) == 2:
+        if store._verify(db) >= 2:
             _check_integrity(db)
             return False
         _check_integrity(db)

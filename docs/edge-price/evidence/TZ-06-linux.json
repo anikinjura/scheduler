@@ -1,0 +1,8 @@
+{
+  "base":"f02dad3f7b911eddb7f5524bc29fd647a4f74dae",
+  "environment":"Linux, synthetic data",
+  "counts":{"nodeSuites":8,"edgeDomain":33,"agentLab":39,"reports":267,"cameras":75,"cameraSubtests":19},
+  "combined":{"sqliteV5FromNonemptyV4":true,"syntheticJsExtractor":true,"v11JournalMaintained":true,"realNativeStdioSubprocess":true,"lostAckAfterCommit":true,"stableReceiptOnReplay":true,"priceRows":1,"priceProvenancesAfterV10V11":3,"previewProfiles":[1,17],"priceMessagesQueued":0,"priceNetworkRequests":0,"oldOutboxRowsUnchanged":3},
+  "otherChecks":{"legacyV1ReceiptFromActualF02":true,"oldDiagnosticLoopback":true,"noRankedBusinessKpi":true},
+  "notRun":["Windows Edge registration launch and removal","living MV3 browser service worker","real PVZ Ozon Corteza or commissioning"]
+}

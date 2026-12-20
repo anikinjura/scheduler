@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "fields": {
+    "source": "source",
+    "coverage": "coverage",
+    "capture.detected": "detected",
+    "capture.saved": "saved",
+    "capture.duplicates": "duplicates",
+    "capture.rejected": "rejected",
+    "capture.failed": "failed",
+    "capture.skipped": "skipped",
+    "capture.partial": "partial"
+  }
+}

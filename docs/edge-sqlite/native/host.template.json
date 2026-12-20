@@ -1,0 +1,7 @@
+{
+  "name": "local.scheduler.edge_diagnostics_test",
+  "description": "Scheduler diagnostic host for a disposable test profile",
+  "path": "C:\\SchedulerLab\\scheduler-edge-native-test.exe",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"]
+}

@@ -1,0 +1,67 @@
+{
+  "version": 11,
+  "stats": {
+    "untrusted": 100
+  },
+  "events": [
+    {
+      "at": "2026-12-20T18:14:00.000Z",
+      "area": "выдача",
+      "page": "00000000-0000-4000-8000-000000000001",
+      "tab": "00000000-0000-4000-8000-000000000002",
+      "kind": "http",
+      "sequence": 1,
+      "visible": true,
+      "signal": "Журнал отправлений",
+      "method": "GET",
+      "status": 200,
+      "completedAt": 1797790440000
+    },
+    {
+      "at": "2026-12-20T18:15:00.000Z",
+      "area": "выдача",
+      "page": "00000000-0000-4000-8000-000000000001",
+      "tab": "00000000-0000-4000-8000-000000000002",
+      "kind": "snapshot",
+      "day": "2026-12-20",
+      "source": "orders",
+      "signal": "Наблюдение цены",
+      "accounting": "unconfirmed",
+      "observationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "snapshot": {
+        "postingId": "10001",
+        "price": 0,
+        "currencyCode": "RUB",
+        "issues": [
+          "invalid-order-id"
+        ]
+      },
+      "completeness": "partial"
+    },
+    {
+      "at": "2026-12-20T18:15:00.000Z",
+      "area": "выдача",
+      "page": "00000000-0000-4000-8000-000000000001",
+      "tab": "00000000-0000-4000-8000-000000000002",
+      "day": "2026-12-20",
+      "kind": "snapshot-batch",
+      "source": "orders",
+      "signal": "Обработка цен",
+      "batchId": "00000000-0000-4000-8000-000000000003",
+      "detected": 3,
+      "saved": 1,
+      "duplicates": 1,
+      "rejected": 1,
+      "failed": 0,
+      "skipped": 0,
+      "partial": 1,
+      "reasons": {
+        "invalid-price": 1
+      },
+      "partialReasons": {
+        "invalid-order-id": 1
+      },
+      "attempts": 2
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "environment":"Linux Dot Cloud; synthetic input only",
+  "baseline":{"agent":"b9f0e4377d5492c703ff2fd888d09b23b5fc2f26","edge":"346f1d5fb85fbb6fc7257d29396d58e009d0c02d"},
+  "testCounts":{"nodeSuites":7,"edgeDomain":15,"agentLab":39,"reports":267,"cameraRuntime":75,"cameraRuntimeSubtests":19},
+  "combined":{"nodeSpool":true,"storageModel":"temporary disk-backed Node stand-in; not Edge","nativeHostSubprocess":true,"lostNativeAckAfterCommit":true,"stableNativeReceiptOnRestart":true,"sharedSqliteV4":true,"realLoopbackHttps":true,"committedInboxReceipts":2,"otherStreamsUntouchedByEdgeSender":true,"wireProfiles":[1,17]},
+  "notRun":["native Windows Edge install/remove and true MV3 suspension","real Ozon, PVZ and work profile","Corteza intake and Workflow","hardware/disk-failure guarantees or production sizing"]
+}

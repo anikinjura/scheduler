@@ -1,0 +1,36 @@
+{
+  "version": 10,
+  "stats": {},
+  "events": [
+    {
+      "at": "2026-12-20T18:14:00.000Z",
+      "area": "выдача",
+      "page": "00000000-0000-4000-8000-000000000001",
+      "tab": "00000000-0000-4000-8000-000000000002",
+      "kind": "http",
+      "sequence": 1,
+      "visible": true,
+      "signal": "Журнал отправлений",
+      "method": "GET",
+      "status": 200,
+      "completedAt": 1797790440000
+    },
+    {
+      "at": "2026-12-20T18:15:00.000Z",
+      "area": "выдача",
+      "page": "00000000-0000-4000-8000-000000000001",
+      "tab": "00000000-0000-4000-8000-000000000002",
+      "kind": "snapshot",
+      "day": "2026-12-20",
+      "source": "orders",
+      "signal": "Наблюдение цены",
+      "accounting": "unconfirmed",
+      "observationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "snapshot": {
+        "postingId": "10001",
+        "price": 0,
+        "currencyCode": "RUB"
+      }
+    }
+  ]
+}

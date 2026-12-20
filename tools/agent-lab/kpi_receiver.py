@@ -20,6 +20,10 @@ INBOX_APP_ID = 0x4B504949
 
 
 class KPIInbox:
+    application_id = INBOX_APP_ID
+    table = "kpi_inbox"
+    validate_payload = staticmethod(canonical_bytes)
+
     def __init__(self, path, *, state_root, agent, point, profiles, token, fault=None):
         self.root, self.path = KPIStore.validate_location(path, state_root=state_root)
         if not CODE.fullmatch(agent) or not CODE.fullmatch(point):
@@ -36,8 +40,8 @@ class KPIInbox:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("BEGIN IMMEDIATE")
             if new:
-                db.execute(f"PRAGMA application_id={INBOX_APP_ID}")
-            db.execute("""CREATE TABLE IF NOT EXISTS kpi_inbox(
+                db.execute(f"PRAGMA application_id={self.application_id}")
+            db.execute(f"""CREATE TABLE IF NOT EXISTS {self.table}(
               agent TEXT NOT NULL, mid TEXT NOT NULL, point TEXT NOT NULL,
               day TEXT NOT NULL, revision INTEGER NOT NULL, body BLOB NOT NULL,
               receipt TEXT NOT NULL UNIQUE,
@@ -48,32 +52,36 @@ class KPIInbox:
         if not initializing:
             with self.path.open("rb") as file:
                 header = file.read(72)
-            if not header.startswith(b"SQLite format 3\x00") or int.from_bytes(header[68:72], "big") != INBOX_APP_ID:
+            if not header.startswith(b"SQLite format 3\x00") or int.from_bytes(header[68:72], "big") != self.application_id:
                 raise ValueError("not a KPI lab inbox")
         db = sqlite3.connect(self.path, timeout=3)
         db.execute("PRAGMA synchronous=FULL")
         return db
 
-    def _record(self, doc, body):
-        mid = doc["messageId"]
-        receipt = {"messageId": mid}
+    def entity(self, doc):
         day = doc["payload"]
         for part in self.profiles[doc["schemaVersion"]].paths[0]:
             day = day[part]
+        return day
+
+    def _record(self, doc, body):
+        mid = doc["messageId"]
+        receipt = {"messageId": mid}
+        day = self.entity(doc)
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT body,receipt FROM kpi_inbox WHERE agent=? AND mid=?",
+            row = db.execute(f"SELECT body,receipt FROM {self.table} WHERE agent=? AND mid=?",
                              (self.agent, mid)).fetchone()
             if row:
                 if row[0] == body:
                     return dict(receipt, status="duplicate", receiptId=row[1])
                 return dict(receipt, status="conflict", code="ID_PAYLOAD_CONFLICT")
-            previous = db.execute("""SELECT 1 FROM kpi_inbox WHERE agent=? AND point=? AND day=? AND revision=?""",
+            previous = db.execute(f"""SELECT 1 FROM {self.table} WHERE agent=? AND point=? AND day=? AND revision=?""",
                                   (self.agent, self.point, day, doc["revision"])).fetchone()
             if previous:
                 return dict(receipt, status="conflict", code="conflicting_payload")
             rid = uuid4().hex
-            db.execute("INSERT INTO kpi_inbox VALUES(?,?,?,?,?,?,?)",
+            db.execute(f"INSERT INTO {self.table} VALUES(?,?,?,?,?,?,?)",
                        (self.agent, mid, self.point, day, doc["revision"], body, rid))
             if self.take_fault("before-commit"):
                 raise sqlite3.OperationalError("synthetic rollback")
@@ -107,7 +115,7 @@ class KPIInbox:
             if type(mid) is not str or len(mid) != 36:
                 continue  # no correlatable receipt
             try:
-                payload = canonical_bytes(doc, self.profiles)
+                payload = self.validate_payload(doc, self.profiles)
             except ValueError as exc:
                 code = "unsupported_schema" if str(exc) == "unsupported_version" else "invalid_envelope"
                 receipts.append(dict(messageId=mid, status="rejected", code=code))

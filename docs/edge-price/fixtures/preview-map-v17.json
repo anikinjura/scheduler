@@ -1,0 +1,1 @@
+{"schemaVersion":17,"fields":{"source":"observation.source","level":"observation.level","currency":"money.currency","amountMinor":"money.minor","quality":"quality.money","accounting":"proof.accounting"}}
