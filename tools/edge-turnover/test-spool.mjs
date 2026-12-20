@@ -3,7 +3,7 @@ import vm from "node:vm"
 import {readFileSync} from "node:fs"
 import {performance} from "node:perf_hooks"
 const make=vm.runInNewContext(readFileSync(new URL("shift/spool.js",import.meta.url),"utf8")+
-  "\ncreateEdgeSpool",{TextEncoder})
+  "\ncreateEdgeSpool",{TextEncoder,structuredClone})
 const db={}
 let failWrite=false
 const local={

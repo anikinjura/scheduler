@@ -4,7 +4,7 @@ function createNativeClient(send, {timeoutMs=5000, delay=(reject,ms)=>setTimeout
     let alarm
     try {
       const result = await Promise.race([
-        Promise.resolve().then(()=>send({protocolVersion:1,kind:"sendBatch",batch})),
+        Promise.resolve(send({protocolVersion:1,kind:"sendBatch",batch})),
         new Promise((_,reject)=>{ alarm=delay(()=>reject(Error("native-timeout")),timeoutMs) }),
       ])
       if (result?.protocolVersion !== 1 || result.batchId !== batch.batchId) return {status:"retry"}

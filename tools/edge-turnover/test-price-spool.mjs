@@ -3,7 +3,7 @@ import vm from "node:vm"
 import {readFileSync} from "node:fs"
 import {webcrypto as crypto} from "node:crypto"
 const make=vm.runInNewContext(readFileSync(new URL("shift/spool.js",import.meta.url),"utf8")+
-  "\ncreateEdgeSpool",{TextEncoder,crypto})
+  "\ncreateEdgeSpool",{TextEncoder,crypto,structuredClone})
 const db={}
 const local={
   async get(k){return {[k]:structuredClone(db[k])}},

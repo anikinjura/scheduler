@@ -37,12 +37,25 @@ chrome.webRequest.onErrorOccurred.addListener(reportRequest, filter)
 // The isolated content script supplies the current area; keep origin/frame checks here.
 const diagnosticHost="local.scheduler.edge_diagnostics_test"
 const edgeClient=createNativeClient(message=>chrome.runtime.sendNativeMessage(diagnosticHost,message))
-const edgeSpool=createEdgeSpool({local:chrome.storage.local,send:edgeClient})
-async function localTransferEnabled() {
-  const state=await chrome.storage.local.get("edge-native-test-enabled")
-  return state["edge-native-test-enabled"]===true &&
-    await chrome.permissions.contains({permissions:["nativeMessaging"]})
+const overallKey="edge-native-test-enabled", priceKey="edge-native-price-test-enabled"
+let settingsGeneration=0
+chrome.storage.onChanged.addListener((changes,area)=>{
+  if (area==="local" && (overallKey in changes || priceKey in changes)) {
+    settingsGeneration++
+    scheduleSpool().catch(()=>{})
+  }
+})
+chrome.permissions.onRemoved?.addListener(()=>{settingsGeneration++})
+chrome.permissions.onAdded?.addListener(()=>{settingsGeneration++;scheduleSpool().catch(()=>{})})
+async function freshTransferSettings() {
+  const started=settingsGeneration
+  const state=await chrome.storage.local.get([overallKey,priceKey])
+  const permitted=state[overallKey]===true && await chrome.permissions.contains({permissions:["nativeMessaging"]})
+  const general=permitted && started===settingsGeneration
+  return {general,prices:general && state[priceKey]===true}
 }
+const edgeSpool=createEdgeSpool({local:chrome.storage.local,send:edgeClient,authorize:freshTransferSettings,capacityBytes:chrome.storage.local.QUOTA_BYTES})
+async function localTransferEnabled() { return (await freshTransferSettings()).general }
 async function scheduleSpool() {
   if (await localTransferEnabled()) await edgeSpool.drain()
 }
@@ -53,17 +66,47 @@ function spoolSustain() {
 chrome.runtime.onInstalled.addListener(spoolSustain)
 chrome.runtime.onStartup.addListener(spoolSustain)
 chrome.alarms.onAlarm.addListener(a=>{if(a.name==="edge-native-test")scheduleSpool().catch(()=>{})})
+let journalTransportWarning=null
 async function journalCommit(updates,batchId,rows) {
-  if (!await localTransferEnabled()) return chrome.storage.local.set(updates)
-  const opt=await chrome.storage.local.get("edge-native-price-test-enabled")
-  const price=opt["edge-native-price-test-enabled"]===true && rows.some(row=>row.kind==="snapshot")
-  const result=await edgeSpool.append(updates,batchId,rows,price?2:1)
-  scheduleSpool().catch(()=>{})
-  return result
+  let settings
+  try { settings=await freshTransferSettings() } catch {
+    journalTransportWarning="permission_check_unavailable"
+    await chrome.storage.local.set(updates)
+    return {status:"journal_only",transient:true}
+  }
+  if (!settings.general) return chrome.storage.local.set(updates)
+  if (rows.length===1 && rows[0].kind==="snapshot-batch" && rows[0].duplicates>0 &&
+      !rows[0].saved && !rows[0].failed && !rows[0].rejected && !rows[0].skipped) {
+    scheduleSpool().catch(()=>{})
+    return chrome.storage.local.set(updates)
+  }
+  const price=settings.prices && rows.some(row=>row.kind==="snapshot")
+  try {
+    const result=await edgeSpool.append(updates,batchId,rows,price?2:1)
+    journalTransportWarning=null
+    scheduleSpool().catch(()=>{})
+    return result
+  } catch {
+    // Unexpected transport/metadata failure is not called quota. If the
+    // legacy journal still works, acknowledge its write only, not the agent.
+    journalTransportWarning="transport_write_error"
+    await chrome.storage.local.set(updates)
+    return {status:"journal_only",transient:true}
+  }
 }
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
-  if (message!=="retry-native-test" || sender.id!==chrome.runtime.id ||
+  if ((message!=="retry-native-test" && message?.kind!=="prune-edge-journal" && message!=="edge-native-transient") || sender.id!==chrome.runtime.id ||
       sender.url!==chrome.runtime.getURL("popup.html")) return
+  if (message==="edge-native-transient") { reply({code:journalTransportWarning || edgeSpool.transient()}); return }
+  if (message?.kind==="prune-edge-journal") {
+    if (!Array.isArray(message.keys) || message.keys.length>20000) return
+    chrome.storage.local.get("paused").then(async state=>{
+      if (!state.paused) return reply({ok:false})
+      const removed=await removeShiftEvents(message.keys)
+      reply({ok:true,protectedCount:message.keys.length-removed.length})
+    }).catch(()=>reply({ok:false}))
+    return true
+  }
   localTransferEnabled().then(async allowed=>{
     if (allowed) { await edgeSpool.retryBlocked(); scheduleSpool().catch(()=>{}) }
     reply({ok:allowed})
@@ -90,6 +133,6 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !Number.isInteger(sender.tab?.id) || sender.frameId !== 0 ||
       !sender.url?.startsWith("https://turbo-pvz.ozon.ru/")) return
   snapshotStore.submit(message,{page:message.page,area:message.area,tabId:sender.tab.id})
-    .then(reply,()=>reply({ok:false,reason:"processing-error"}))
+    .then(result=>{scheduleSpool().catch(()=>{});reply(result)},()=>reply({ok:false,reason:"processing-error"}))
   return true
 })
