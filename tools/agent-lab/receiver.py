@@ -204,6 +204,9 @@ def serve(receiver, *, tls_context, host="127.0.0.1", port=0):
                         status,result=(400,{"code":"INCOMPLETE_BODY"}) if len(body)!=size else receiver.handle(self.headers["Authorization"],body)
                 except (ValueError,TimeoutError):
                     status,result=400,{"code":"INVALID_BODY"}
+            if status is None:  # explicit isolated fixture: lose the response
+                self.close_connection = True
+                return
             out=canonical(result).encode("ascii")
             self.send_response(status)
             self.send_header("Content-Type","application/json")

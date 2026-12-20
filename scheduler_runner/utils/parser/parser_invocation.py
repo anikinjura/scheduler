@@ -186,6 +186,34 @@ def execute_new_batch_once(*, parser_config, normalized_jobs, save_to_file, outp
     return convert_job_results_to_batch_result(job_results)
 
 
+class _KPIQuietLogger(logging.Logger):
+    def __init__(self):
+        super().__init__("local_kpi_parser")
+        self.disabled = True
+        self.propagate = False
+
+    def trace(self, *args, **kwargs):
+        pass
+
+
+def _verify_kpi_api(parser, local_kpi_only, config):
+    if not local_kpi_only:
+        return
+    multi_step = config.get("multi_step_config", {})
+    steps = multi_step.get("steps", ())
+    definitions = multi_step.get("step_configurations", {})
+    required = {"giveout": "giveout_count", "direct_flow": "direct_flow_data",
+                "return_flow": "return_flow_data"}
+    # Even DATA_SOURCE_MODE=api falls back to DOM when a step lacks
+    # api_extraction. Fail before opening a browser, including config drift.
+    if (parser._get_data_source_mode() != "api" or len(steps) != len(required)
+            or set(steps) != set(required)
+            or any(definitions.get(step, {}).get("result_key") != key
+                   or not definitions.get(step, {}).get("api_extraction")
+                   for step, key in required.items())):
+        raise ValueError("kpi_api_only_required")
+
+
 def execute_parser_internal(
     *,
     parser_api="legacy",
@@ -197,8 +225,14 @@ def execute_parser_internal(
     output_format="json",
     logger=None,
     restore_pvz=None,
+    local_kpi_only=False,
 ):
-    logger = logger or create_parser_logger()
+    if local_kpi_only:
+        if result_mode != "single" or save_to_file:
+            raise ValueError("invalid_kpi_parser_invocation")
+        logger = _KPIQuietLogger()
+    else:
+        logger = logger or create_parser_logger()
     normalized_dates_source = execution_dates or [job.execution_date for job in (jobs or [])]
     normalized_jobs = build_jobs_for_pvz(pvz_id=pvz_id, execution_dates=normalized_dates_source)
     normalized_dates = [job.execution_date for job in normalized_jobs]
@@ -214,18 +248,22 @@ def execute_parser_internal(
             definition = build_parser_definition(config=apply_pvz_to_parser_config(MULTI_STEP_OZON_CONFIG.copy(), pvz_id))
             runtime_context = build_parser_runtime_context(save_to_file=save_to_file, output_format=output_format)
             parser = MultiStepOzonParser(deepcopy(definition.config), logger=logger)
+            _verify_kpi_api(parser, local_kpi_only, definition.config)
             job_result = parser.run_job(normalized_jobs[0], definition=definition, runtime=runtime_context)
             if not job_result.success:
                 raise RuntimeError(job_result.error_message or job_result.error_code or "parser_job_failed")
-            logger.info(f"Single-date job API парсинг завершен успешно. Результат: {job_result.data}")
+            if not local_kpi_only:
+                logger.info(f"Single-date job API парсинг завершен успешно. Результат: {job_result.data}")
             return job_result.data
 
         logger.info("Запуск single-date парсинга Ozon через internal executor и legacy API")
         config = apply_pvz_to_parser_config(MULTI_STEP_OZON_CONFIG.copy(), pvz_id)
         config["execution_date"] = execution_date
         parser = MultiStepOzonParser(config, logger=logger)
+        _verify_kpi_api(parser, local_kpi_only, config)
         result = parser.run_parser(save_to_file=save_to_file, output_format=output_format)
-        logger.info(f"Single-date legacy парсинг завершен успешно. Результат: {result}")
+        if not local_kpi_only:
+            logger.info(f"Single-date legacy парсинг завершен успешно. Результат: {result}")
         return result
 
     if not normalized_dates:
@@ -332,16 +370,17 @@ def run_batch_parsing_microservice_new_api(execution_dates=None, pvz_id=PVZ_ID, 
     )
 
 
-def invoke_parser_for_single_date(*, execution_date=None, parser_api="legacy", pvz_id=PVZ_ID, logger=None):
+def invoke_parser_for_single_date(*, execution_date=None, parser_api="legacy", pvz_id=PVZ_ID, logger=None, local_kpi_only=False):
     normalized_execution_date = execution_date or datetime.now().strftime("%Y-%m-%d")
     return execute_parser_internal(
         parser_api=parser_api,
         pvz_id=pvz_id,
         execution_dates=[normalized_execution_date],
         result_mode="single",
-        save_to_file=True,
+        save_to_file=not local_kpi_only,
         output_format="json",
         logger=logger,
+        **({"local_kpi_only": True} if local_kpi_only else {}),
     )
 
 

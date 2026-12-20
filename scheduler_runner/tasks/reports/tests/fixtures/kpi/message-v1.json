@@ -1,0 +1,1 @@
+{"agentCode":"LAB-agent","messageId":"00000000-0000-4000-8000-000000000001","payload":{"counts":{"directFlow":22,"issuedPackages":0,"returnFlow":7},"observedAt":"2026-12-20T21:00:00.123Z","reportDate":"2026-12-20"},"pickupPointCode":"ПВЗ_01","revision":1,"schemaVersion":1,"stream":"pvz_daily_kpi"}

@@ -34,33 +34,35 @@ from .failover_state_protocol import (
     is_claim_active_stateless,
 )
 
-# ── Backward-compatible re-export (Google Sheets) ──
-from .failover_state import (
-    create_failover_state_logger,
-    failover_state_connection,
-    get_failover_state,
-    get_failover_state_rows_by_keys,
-    is_claim_active,
-    list_candidate_failover_rows_fast,
-    list_failover_state_rows,
-    mark_failover_state,
-    try_claim_failover,
-    upsert_failover_state,
-    upsert_failover_state_records,
-    get_default_store as _fs_get_default_store,
-    reset_default_store,
-    set_default_store as _fs_set_default_store,
+# Do not import the Google backend when only the local SQLite store is used.
+from importlib import import_module as _import_module
+
+_LEGACY = (
+    "create_failover_state_logger", "failover_state_connection", "get_failover_state",
+    "get_failover_state_rows_by_keys", "is_claim_active", "list_candidate_failover_rows_fast",
+    "list_failover_state_rows", "mark_failover_state", "try_claim_failover",
+    "upsert_failover_state", "reset_default_store",
 )
+__all__ = [name for name in globals() if not name.startswith("_")] + list(_LEGACY) + [
+    "set_default_store", "get_default_store",
+]
+
+
+def __getattr__(name):
+    if name not in _LEGACY:
+        raise AttributeError(name)
+    return getattr(_import_module(".failover_state", __name__), name)
+
 
 # ── DI helpers ──
 def set_default_store(store: FailoverStateStore) -> None:
     """Установить default storage для всех модулей."""
     from ..owner_state_sync import set_default_store as _oss_set_default_store
     _oss_set_default_store(store)
-    _fs_set_default_store(store)
+    _import_module(".failover_state", __name__).set_default_store(store)
 
 
 def get_default_store() -> FailoverStateStore:
     """Получить default storage."""
-    return _fs_get_default_store()
+    return _import_module(".failover_state", __name__).get_default_store()
 

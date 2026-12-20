@@ -1,0 +1,1 @@
+{"schemaVersion":2,"fields":{"report_date":"businessDate","observed_at":"observedAt","issued_packages":"metrics.issuedPackages","direct_flow":"metrics.directFlow","return_flow":"metrics.returnFlow"}}

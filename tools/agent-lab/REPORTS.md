@@ -21,3 +21,53 @@
 - Реальные аутентификация и операции Google/VK/Telegram; структура полезных данных локальна, не проверены разрешения и работа внешних API.
 - Распределённый захват и проверка владельца строки, параллельность нескольких агентов.
 - Фактическое обновление установленной копии и откат Windows. Отсутствие `pull` в изолированном тесте не означает, что штатный updater при ошибке не меняет ничего: в реальном проекте сначала проверяется настройка `origin`.
+
+
+## Суточный KPI: сквозное упражнение на Linux
+
+Используйте чистую копию репозитория, Python 3.10+ и OpenSSL. Ни Ozon, ни Google, ни Corteza не нужны. Короткий полный прогон из корня: `python tools/agent-lab/test_kpi_delivery.py`. Тест запускает CLI сбора, отправитель и приёмник отдельными процессами, поднимает только TLS loopback и печатает обезличенные SQL-строки, конверты и квитанцию. Он проверяет повтор, корректировку, ошибку и потерю ACK с перезапуском. Для формата и переключения версий см. [контракт](../../docs/kpi-agent/contracts/README.md).
+
+### Ручное упражнение
+
+Офлайн-пример из корня проекта (POSIX shell; пример создаёт отдельную папку вне checkout):
+
+```sh
+root=$(mktemp -d)
+printf '[DEFAULT]\nPVZ_ID=ПВЗ_01\nENV_MODE=test\n' > "$root/pvz_config.ini"
+PVZ_CONFIG_PATH="$root/pvz_config.ini" python -m scheduler_runner.tasks.reports.reports_processor \
+  --kpi-local --mode single --execution_date 2026-12-20 \
+  --kpi-state-root "$root" --kpi-db "$root/test.sqlite" --kpi-agent-code LAB-agent \
+  --kpi-contract docs/kpi-agent/contracts/profile-v1.json \
+  --kpi-fixture scheduler_runner/tasks/reports/tests/fixtures/kpi/legacy-single.json
+```
+
+После заполнения очереди командой выше оставьте тот же `root` и INI. Нужен OpenSSL; команды из корня проекта. Новый каталог для имитатора находится отдельно от очереди. Создайте самоподписанный сертификат и временный токен (не передавайте реальный токен):
+
+```sh
+lab=$(mktemp -d)
+(umask 077; openssl rand -hex 32 > "$lab/token"; \
+ openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj '/CN=127.0.0.1' \
+   -addext 'subjectAltName=IP:127.0.0.1' -out "$lab/cert.pem" -keyout "$lab/key.pem")
+```
+
+В другом терминале запустите имитатор, подставив значение `lab`:
+
+```sh
+python tools/agent-lab/kpi_receiver.py --state-root "$lab" --inbox "$lab/inbox.sqlite" \
+  --agent-code LAB-agent --point-code ПВЗ_01 --token-file "$lab/token" \
+  --cert "$lab/cert.pem" --key "$lab/key.pem" \
+  --profile docs/kpi-agent/contracts/profile-v1.json \
+  --profile scheduler_runner/tasks/reports/tests/fixtures/kpi/profile-v2.json
+```
+
+Он напечатает локальный HTTPS URL со случайным портом. Скопируйте его (включая `/ingest`) в переменную `url`, потом выполните **один** проход:
+
+```sh
+PVZ_CONFIG_PATH="$root/pvz_config.ini" python -m scheduler_runner.tasks.reports.kpi_send \
+  --state-root "$root" --db "$root/test.sqlite" --agent-code LAB-agent \
+  --url "$url" --token-file "$lab/token" --trust-file "$lab/cert.pem"
+```
+
+Поддерживается только явный `ENV_MODE=test` и точный HTTPS-адрес `127.0.0.1`; прокси, редиректы и внешний адрес отключены. HTTP выполняется вне SQLite-транзакции. `status:"cycle"` и код 0 описывают один проход, а не гарантируют доставку: смотрите `acked`, `pending`, `quarantined` и коды сбоев. При `pending` повторите команду после задержки повтора; ID и сохранённые байты не меняются. Имитация отказов: `--fault before-commit` вернёт 503 с откатом; `--fault after-commit` один раз закроет соединение без ACK после фиксации. После повторного запуска та же запись получит прежнюю квитанцию. Остановите имитатор Ctrl+C.
+
+До отправки в БД агента есть факт и сообщение `pending`. После приёма сверяйте `outbox.message_id, outbox.state, outbox.receipt_id` с `kpi_inbox.mid, kpi_inbox.receipt` в отдельной БД приёмника. Результат подтверждает только синтетический inbox. Нативный Windows и реальная Corteza не проверены.

@@ -1,0 +1,80 @@
+{
+  "durable_receipt": "9271752ccbb74473a015f3e422085125",
+  "final_sql_facts": [
+    [
+      "2026-12-20",
+      1,
+      0,
+      22,
+      7
+    ],
+    [
+      "2026-12-20",
+      2,
+      1,
+      22,
+      7
+    ],
+    [
+      "2026-12-21",
+      1,
+      0,
+      22,
+      7
+    ]
+  ],
+  "initial_sql_facts": [
+    [
+      "2026-12-20",
+      1,
+      0,
+      22,
+      7
+    ]
+  ],
+  "invalid_report": "rejected_no_write",
+  "sql_outbox_states": [
+    [
+      "acked",
+      2
+    ],
+    [
+      "pending",
+      1
+    ]
+  ],
+  "v17_envelope": {
+    "agentCode": "LAB-agent",
+    "messageId": "b2d01fa4-8e76-4d38-a32d-1f3deb5a132d",
+    "payload": {
+      "businessDate": "2026-12-21",
+      "metrics": {
+        "directFlow": 22,
+        "issuedPackages": 0,
+        "returnFlow": 7
+      },
+      "observedAt": "2026-12-20T17:50:02.122Z"
+    },
+    "pickupPointCode": "ПВЗ_01",
+    "revision": 1,
+    "schemaVersion": 17,
+    "stream": "pvz_daily_kpi"
+  },
+  "v1_envelope": {
+    "agentCode": "LAB-agent",
+    "messageId": "767af957-7348-464c-ae9b-ae2e97037b84",
+    "payload": {
+      "counts": {
+        "directFlow": 22,
+        "issuedPackages": 0,
+        "returnFlow": 7
+      },
+      "observedAt": "2026-12-20T17:50:01.696Z",
+      "reportDate": "2026-12-20"
+    },
+    "pickupPointCode": "ПВЗ_01",
+    "revision": 1,
+    "schemaVersion": 1,
+    "stream": "pvz_daily_kpi"
+  }
+}

@@ -13,6 +13,69 @@ __version__ = '0.2.0'
 import argparse
 from datetime import datetime, timedelta
 
+from .config.scripts.reports_processor_config import BACKFILL_CONFIG
+
+
+def _argument_parser():
+    parser = argparse.ArgumentParser(description="Продуктовый процессор домена reports")
+    parser.add_argument("--execution_date", "-d", help="Дата выполнения в формате YYYY-MM-DD для single-режима")
+    parser.add_argument("--date_from", help="Начало backfill-диапазона в формате YYYY-MM-DD")
+    parser.add_argument("--date_to", help="Конец backfill-диапазона в формате YYYY-MM-DD")
+    parser.add_argument(
+        "--backfill_days",
+        type=int,
+        default=None,
+        help="Окно backfill в днях при автоматическом вычислении диапазона",
+    )
+    parser.add_argument("--mode", choices=["single", "backfill"], default=None, help="Режим запуска")
+    parser.add_argument(
+        "--max_missing_dates",
+        type=int,
+        default=None,
+        help="Максимальное количество missing dates за один batch-run",
+    )
+    parser.add_argument("--detailed_logs", action="store_true", help="Включить детализированное логирование")
+
+    parser.add_argument(
+        "--parser_api",
+        choices=["legacy", "new"],
+        default=BACKFILL_CONFIG.get("default_parser_api", "legacy"),
+        help="Путь вызова parser API",
+    )
+
+    parser.add_argument(
+        "--enable_failover_coordination",
+        action="store_true",
+        default=None,
+        help="Enable coordination pass via KPI_FAILOVER_STATE worksheet",
+    )
+    parser.add_argument("--pvz", action="append", default=None, help="PVZ for backfill; may be passed multiple times")
+    parser.add_argument("--kpi-local", action="store_true", help="Persist one daily KPI; no external publication")
+    parser.add_argument("--kpi-db", help="Absolute path of the dedicated .sqlite DB")
+    parser.add_argument("--kpi-state-root", help="Absolute existing directory holding the DB")
+    parser.add_argument("--kpi-agent-code", help="Configured agent identity")
+    parser.add_argument("--kpi-contract", help="Local KPI profile JSON")
+    parser.add_argument("--kpi-fixture", help="Synthetic parser result JSON (test only)")
+    return parser
+
+
+def _dispatch_local(parser, args):
+    from .kpi_local import run_local
+    return run_local(parser, args)
+
+
+if __name__ == "__main__":
+    # Native module dispatch is deliberately above legacy imports; a fixture does
+    # not import browser, providers, Sheets configuration, or base_config.
+    _native_parser = _argument_parser()
+    _native_args = _native_parser.parse_args()
+    if _native_args.kpi_local:
+        raise SystemExit(_dispatch_local(_native_parser, _native_args))
+    if any(getattr(_native_args, key) is not None for key in
+           ("kpi_db", "kpi_state_root", "kpi_agent_code", "kpi_contract", "kpi_fixture")):
+        _native_parser.error("KPI options require --kpi-local")
+
+
 from config.base_config import PVZ_ID
 
 # Извлечённые модули
@@ -95,52 +158,23 @@ from scheduler_runner.utils.parser import (
 from .storage.failover_state import (
     create_failover_state_logger,
 )
-from .config.scripts.reports_processor_config import BACKFILL_CONFIG
 from scheduler_runner.utils.logging import configure_logger
 from scheduler_runner.utils.uploader import get_google_sheets_request_stats
 
 
-def main():
+def main(args=None):
     """Главный entrypoint reports-домена. Вызывается scheduler'ом."""
-    parser = argparse.ArgumentParser(description="Продуктовый процессор домена reports")
-    parser.add_argument("--execution_date", "-d", help="Дата выполнения в формате YYYY-MM-DD для single-режима")
-    parser.add_argument("--date_from", help="Начало backfill-диапазона в формате YYYY-MM-DD")
-    parser.add_argument("--date_to", help="Конец backfill-диапазона в формате YYYY-MM-DD")
-    parser.add_argument(
-        "--backfill_days",
-        type=int,
-        default=BACKFILL_CONFIG.get("default_days", 7),
-        help="Окно backfill в днях при автоматическом вычислении диапазона",
-    )
-    parser.add_argument("--mode", choices=["single", "backfill"], default=None, help="Режим запуска")
-    parser.add_argument(
-        "--max_missing_dates",
-        type=int,
-        default=BACKFILL_CONFIG.get("max_missing_dates_per_run", 7),
-        help="Максимальное количество missing dates за один batch-run",
-    )
-    parser.add_argument("--detailed_logs", action="store_true", help="Включить детализированное логирование")
-
-    parser.add_argument(
-        "--parser_api",
-        choices=["legacy", "new"],
-        default=BACKFILL_CONFIG.get("default_parser_api", "legacy"),
-        help="Путь вызова parser API",
-    )
-
-    parser.add_argument(
-        "--enable_failover_coordination",
-        action="store_true",
-        default=BACKFILL_CONFIG.get("enable_failover_coordination", False),
-        help="Enable coordination pass via KPI_FAILOVER_STATE worksheet",
-    )
-    parser.add_argument("--pvz", action="append", default=None, help="PVZ for backfill; may be passed multiple times")
-    args = parser.parse_args()
-    args.enable_failover_coordination = getattr(
-        args,
-        "enable_failover_coordination",
-        BACKFILL_CONFIG.get("enable_failover_coordination", False),
-    )
+    if args is None:
+        parser = _argument_parser()
+        args = parser.parse_args()
+        if getattr(args, "kpi_local", False):
+            return _dispatch_local(parser, args)
+    if args.backfill_days is None:
+        args.backfill_days = BACKFILL_CONFIG.get("default_days", 7)
+    if args.max_missing_dates is None:
+        args.max_missing_dates = BACKFILL_CONFIG.get("max_missing_dates_per_run", 7)
+    if getattr(args, "enable_failover_coordination", None) is None:
+        args.enable_failover_coordination = BACKFILL_CONFIG.get("enable_failover_coordination", False)
     processor_logger = configure_logger(user="reports_domain", task_name="Processor", detailed=args.detailed_logs)
     parser_logger = create_parser_logger()
     effective_mode = args.mode or ("single" if args.execution_date else "backfill")
@@ -401,5 +435,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(_native_args)
 

@@ -1,0 +1,1 @@
+{"schemaVersion":1,"fields":{"report_date":"reportDate","observed_at":"observedAt","issued_packages":"counts.issuedPackages","direct_flow":"counts.directFlow","return_flow":"counts.returnFlow"}}
