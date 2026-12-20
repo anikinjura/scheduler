@@ -128,15 +128,61 @@ function createEdgeSpool({local,send,clock=()=>Date.now(),limit=4000,maxBytes=3*
     }
     return count
   }
+  async function writeRecovery(changes) {
+    const keys=Object.keys(changes)
+    let before
+    try { before=await local.get(keys) } catch { return "uncertain" }
+    // A previous incomplete attempt can leave the same deterministic packet.
+    // Reuse it, but never replace a different payload occupying that key.
+    if (keys.some(key=>key!==SPOOL_INDEX && before[key]!=null && !same(before[key],changes[key])))
+      return "uncertain"
+    let rejected=false
+    try { await local.set(changes) }
+    catch (error) {
+      if (!quotaError(error)) throw error
+      rejected=true
+    }
+    let after
+    try { after=await local.get(keys) } catch { return "uncertain" }
+    if (keys.every(key=>same(after[key],changes[key]))) return "saved"
+    if (rejected && keys.every(key=>same(after[key],before[key]))) return "unchanged"
+    return "uncertain"
+  }
+
+  async function confirmRecovery(original,state) {
+    const tentative=state.pending.filter(p=>p.recoverySource)
+    if (!tentative.length) return "saved"
+    const wanted=tentative.flatMap(p=>[p.key,p.recoverySource])
+    let actual
+    try { actual=await local.get(wanted) } catch { return "uncertain" }
+    const clean=structuredClone(state)
+    for (const entry of clean.pending.filter(p=>p.recoverySource)) {
+      const row=actual[entry.recoverySource], packet=actual[entry.key]
+      if (!row || row.kind!=="snapshot" || !packet ||
+          !same(packet,{ingressVersion:2,batchId:entry.key.slice(SPOOL_PREFIX.length),events:[narrow(row,2)]}))
+        return "uncertain"
+      delete entry.recoverySource
+    }
+    if (await writeRecovery({[SPOOL_INDEX]:clean})!=="saved") return "uncertain"
+    Object.assign(original,clean)
+    return "saved"
+  }
+
   async function promote(original) {
+    if (original.pending.some(p=>p.recoverySource)) {
+      if (await confirmRecovery(original,original)!=="saved") {
+        transientCode="deferred_uncertain"
+        return "uncertain"
+      }
+      transientCode=null
+    }
     if (!original.deferred.length) return
     const state=structuredClone(original)
     let gate
     try { gate=await authorize() } catch { return }
     if (!gate?.general || !gate.prices) return
     let changed=false
-    const writes={}
-    const remove=new Set()
+    const remove=new Set(), candidates=[]
     for (const ref of state.deferred.filter(ref=>!ref.blocked).slice(0,recoveryMax)) {
       if (clock()-(ref.operatorRetryAt ?? ref.created)>ageMs) {
         ref.blocked=true;state.lastDeferredCode="deferred_expired";changed=true
@@ -155,31 +201,69 @@ function createEdgeSpool({local,send,clock=()=>Date.now(),limit=4000,maxBytes=3*
         ref.blocked=true;state.lastDeferredCode="manual_json";changed=true
         continue
       }
-      const batch=[[key,packet,size]]
-      if (!state.pending.some(p=>p.key===key)) {
-        if (!canAdd(state,batch)) break
-        Object.assign(writes,stage(state,batch))
+      if (state.pending.some(p=>p.key===key)) {
+        let existing
+        try { existing=(await local.get(key))[key] } catch { /* leave source protected */ }
+        if (!same(existing,packet)) {
+          transientCode="deferred_uncertain"
+          return "uncertain"
+        }
+        remove.add(ref.source);changed=true
+        continue
       }
-      remove.add(ref.source);changed=true
+      if (!canAdd(state,[...candidates.map(pair=>pair.row),[key,packet,size]])) break
+      candidates.push({source:ref.source,row:[key,packet,size]})
     }
-    if (changed) {
-      state.deferred=state.deferred.filter(ref=>!remove.has(ref.source))
-      // Pending index, immutable packets and removal of the journal
-      // references are one storage.set, never two destructive transitions.
-      const changes={...writes,[SPOOL_INDEX]:state}
-      if ((Object.keys(writes).length===0 || await fits(changes)) && await persist(changes)) {
-        Object.assign(original,state)
-        transientCode=null
-      } else {
-        transientCode="deferred_quota"
+    function candidate(count) {
+      const current=structuredClone(state)
+      const selected=candidates.slice(0,count)
+      const owned=new Set([...remove,...selected.map(pair=>pair.source)])
+      current.deferred=current.deferred.filter(ref=>!owned.has(ref.source))
+      const writes=stage(current,selected.map(pair=>pair.row))
+      const sourceByKey=new Map(selected.map(pair=>[pair.row[0],pair.source]))
+      for (const entry of current.pending) {
+        const source=sourceByKey.get(entry.key)
+        if (source) entry.recoverySource=source
       }
+      return {current,changes:{...writes,[SPOOL_INDEX]:current}}
     }
+    // Try the whole group first; choose a smaller coherent index+payload
+    // bundle when the soft byte budget cannot accommodate all prices.
+    for (let count=candidates.length;count>0 || changed;count=Math.floor(count/2)) {
+      const {current,changes}=candidate(count)
+      if (count && !await fits(changes)) {
+        if (count===1 && !changed) break
+        continue
+      }
+      const outcome=await writeRecovery(changes)
+      if (outcome==="uncertain") {
+        transientCode="deferred_uncertain"
+        return "uncertain"
+      }
+      if (outcome==="unchanged") {
+        if (count>1 || (count===1 && changed)) continue
+        break
+      }
+      if (await confirmRecovery(current,current)!=="saved") {
+        transientCode="deferred_uncertain"
+        return "uncertain"
+      }
+      Object.assign(original,current)
+      transientCode=null
+      return
+    }
+    if (changed || candidates.length) transientCode="deferred_quota"
   }
+
   async function append(updates,batchId,rows,version=1) {
     return serial(async ()=>{
       let pending=await index()
       if (version===1 && pending.deferred.some(ref=>!ref.blocked)) {
-        await promote(pending)
+        const result=await promote(pending)
+        if (result==="uncertain") {
+          if (!await persist(updates)) throw Error("QUOTA_BYTES journal write")
+          return {status:"uncertain",transient:true}
+        }
         pending=await index()
       }
       const {parts,overflow}=await packets(batchId,rows,version)
@@ -220,7 +304,7 @@ function createEdgeSpool({local,send,clock=()=>Date.now(),limit=4000,maxBytes=3*
   }
   async function pruneJournal(keys) {
     return serial(async ()=>{
-      const state=await index(), protectedKeys=new Set(state.deferred.map(ref=>ref.source))
+      const state=await index(), protectedKeys=new Set([...state.deferred.map(ref=>ref.source),...state.pending.map(p=>p.recoverySource).filter(Boolean)])
       const allowed=keys.filter(key=>typeof key==="string" && key.startsWith("event-") && !protectedKeys.has(key))
       const kept=keys.some(key=>protectedKeys.has(key))
       if (!kept) allowed.push(...keys.filter(key=>/^export-\d{4}-\d{2}-\d{2}$/.test(key)))
@@ -241,12 +325,12 @@ function createEdgeSpool({local,send,clock=()=>Date.now(),limit=4000,maxBytes=3*
       for (let sends=0;sends<alarmMax && inspected<scanMax;) {
         const job=await serial(async ()=>{
           const state=await index(), now=clock()
-          await promote(state)
+          if (await promote(state)==="uncertain") return
           let changed=false
           for (const p of state.pending) if (!p.blocked && now-(p.operatorRetryAt ?? p.created)>ageMs) {
             p.blocked=true; changed=true
           }
-          const next=state.pending.find(p=>!p.blocked && p.attemptAt<=now && !skipped.has(p.key) && !(pricesOff && p.version===2))
+          const next=state.pending.find(p=>!p.blocked && !p.recoverySource && p.attemptAt<=now && !skipped.has(p.key) && !(pricesOff && p.version===2))
           const packet=next ? (await local.get(next.key))[next.key] : null
           if (next && !packet) { next.blocked=true; changed=true }
           if (packet && next.version===undefined) { next.version=packet.ingressVersion; changed=true }
