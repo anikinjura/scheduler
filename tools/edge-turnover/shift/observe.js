@@ -38,7 +38,13 @@
     const event = {at:new Date().toISOString(), area:area(), signal, kind, ...metrics, page, sequence:++sequence, visible:!document.hidden}
     tabKey.then(tab => {
       if (!tab) throw Error("Missing tab key")
-      return chrome.storage.local.set({["event-"+crypto.randomUUID()]:{...event, tab}})
+      const id=crypto.randomUUID(), row={...event,tab}
+      return chrome.storage.local.get("edge-native-test-enabled").then(state=>{
+        if (state["edge-native-test-enabled"]!==true) return chrome.storage.local.set({["event-"+id]:row})
+        return chrome.runtime.sendMessage({kind:"diagnostic-event",event:row,id}).then(result=>{
+          if (!result?.ok) throw Error("local_write_failed")
+        })
+      })
     }).catch(() => {
       halt()
       indicate("#c62828", "Ошибка сохранения")

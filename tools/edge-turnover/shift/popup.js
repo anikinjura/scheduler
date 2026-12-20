@@ -2,6 +2,34 @@ const ui = id => document.getElementById(id)
 const storage = chrome.storage.local
 async function refresh() {
   const data = await readShiftJournal()
+  const native=data["edge-native-index"] || { pending:[],overflow:0,lastReceipt:null }
+  const enabled=data["edge-native-test-enabled"]===true
+  ui("edgeNativeStatus").textContent="Локальный тест: "+(enabled?"включен":"выключен")+
+    " · очередь "+native.pending.length+" · блок "+native.pending.filter(p=>p.blocked).length+
+    " · переполнение "+native.overflow+" · локальная квитанция "+(native.lastReceipt?"есть":"нет")+
+    (native.lastCode?" · повтор ожидается":"")
+  const priceEnabled=data["edge-native-price-test-enabled"]===true
+  ui("edgePriceToggle").disabled=!enabled
+  ui("edgePriceToggle").textContent=priceEnabled?"Отключить новые локальные цены":"Включить локальные цены (test/v5)"
+  ui("edgePriceToggle").onclick=async()=>{
+    if (priceEnabled || confirm("Хост и SQLite v5 уже настроены в тестовой копии? Цены остаются на этом устройстве."))
+      await storage.set({"edge-native-price-test-enabled":!priceEnabled})
+    await refresh()
+  }
+  ui("edgeNativeStatus").style.color=native.overflow || native.pending.some(p=>p.blocked) ? "#c62828" : ""
+  ui("edgeNativeReplay").disabled=!enabled || !native.pending.some(p=>p.blocked)
+  ui("edgeNativeReplay").onclick=async()=>{
+    if (confirm("Повторить сохранённые пакеты без изменения ID и данных?")) {
+      await chrome.runtime.sendMessage("retry-native-test")
+      await refresh()
+    }
+  }
+  ui("edgeNativeToggle").textContent=enabled?"Выключить локальный тест":"Разрешить локальный тест"
+  ui("edgeNativeToggle").onclick=async()=>{
+    if (enabled || await chrome.permissions.request({permissions:["nativeMessaging"]}))
+      await storage.set({"edge-native-test-enabled":!enabled})
+    await refresh()
+  }
   const keys = Object.keys(data).filter(key => key.startsWith("event-"))
   const today = new Date(Date.now()+10800000).toISOString().slice(0,10)
   const events = keys.map(k=>data[k]).filter(e=>new Date(Date.parse(e.at)+10800000).toISOString().startsWith(today))

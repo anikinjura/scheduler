@@ -1,5 +1,5 @@
 // Bounded local-only queue. Retry identical keys so an uncertain write cannot duplicate data.
-function createSnapshotStore({local,session,tabKey,clock=()=>new Date(),wait=ms=>new Promise(r=>setTimeout(r,ms))}) {
+function createSnapshotStore({local,session,tabKey,publish=null,clock=()=>new Date(),wait=ms=>new Promise(r=>setTimeout(r,ms))}) {
   let queue = Promise.resolve(), pending = 0
   const uuid = value => typeof value === "string" && /^[0-9a-f-]{36}$/.test(value)
   const retry = async action => {
@@ -71,12 +71,12 @@ function createSnapshotStore({local,session,tabKey,clock=()=>new Date(),wait=ms=
       }
       updates[key] = audit
       try {
-        await retry(attempt=>{
+        const sent=await retry(attempt=>{
           audit.attempts = attempt
-          return local.set(updates)
+          return publish ? publish(updates,input.batchId,Object.values(updates)) : local.set(updates)
         })
         try { await session.remove(key) } catch { /* local receipt takes precedence */ }
-        return {ok:!audit.failed,reason:audit.failed ? "daily-limit" : undefined}
+        return {ok:!audit.failed,journalOk:true,nativeStatus:sent?.status || "disabled",reason:audit.failed ? "daily-limit" : undefined}
       } catch { return failure("storage-write",audit) }
     }).catch(()=>failure("processing-error"))
     queue = job.then(()=>{},()=>{}).finally(()=>{pending--})
