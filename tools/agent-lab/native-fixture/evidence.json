@@ -1,0 +1,118 @@
+[
+  {
+    "modulesChanged": 11,
+    "created": 17,
+    "flows": 18,
+    "triggers": 26,
+    "ok": true,
+    "records": 17,
+    "pages": 26
+  },
+  {
+    "modulesChanged": 0,
+    "created": 0,
+    "flows": 18,
+    "triggers": 26,
+    "ok": true,
+    "records": 17,
+    "pages": 26
+  },
+  {
+    "modulesChanged": 0,
+    "created": 0,
+    "flows": 18,
+    "triggers": 26,
+    "ok": true,
+    "records": 17,
+    "pages": 26
+  },
+  {
+    "completed_sessions": 1,
+    "compose_confirmed": true,
+    "record_revision": 1,
+    "scenario": "first",
+    "state": "yes",
+    "ttl_policy_seconds": 300
+  },
+  {
+    "completed_sessions": 2,
+    "compose_confirmed": true,
+    "record_revision": 1,
+    "scenario": "different_camera",
+    "state": "yes",
+    "ttl_policy_seconds": 300
+  },
+  {
+    "completed_sessions": 3,
+    "compose_confirmed": true,
+    "record_revision": 1,
+    "scenario": "independent_source",
+    "state": "yes",
+    "ttl_policy_seconds": 300
+  },
+  {
+    "completed_sessions": 4,
+    "compose_confirmed": true,
+    "record_revision": 2,
+    "scenario": "fresh_unavailable",
+    "state": "no",
+    "ttl_policy_seconds": 300
+  },
+  {
+    "completed_sessions": 5,
+    "compose_confirmed": true,
+    "record_revision": 2,
+    "scenario": "late_old",
+    "state": "no",
+    "ttl_policy_seconds": 300
+  },
+  {
+    "completed_sessions": 6,
+    "compose_confirmed": true,
+    "record_revision": 2,
+    "scenario": "equal_conflict",
+    "state": "no",
+    "ttl_policy_seconds": 300
+  },
+  {
+    "completed_sessions": 7,
+    "compose_confirmed": true,
+    "record_revision": 2,
+    "scenario": "expired",
+    "state": "no",
+    "ttl_policy_seconds": 300
+  },
+  {
+    "completed_sessions": 8,
+    "compose_confirmed": true,
+    "record_revision": 3,
+    "scenario": "unknown",
+    "state": "unknown",
+    "ttl_policy_seconds": 300
+  },
+  {
+    "completed_sessions": 9,
+    "compose_confirmed": true,
+    "record_revision": 4,
+    "scenario": "recovery",
+    "state": "yes",
+    "ttl_policy_seconds": 300
+  },
+  {
+    "completed_sessions": 10,
+    "compose_confirmed": true,
+    "record_revision": 5,
+    "scenario": "later_same_second",
+    "state": "no",
+    "ttl_policy_seconds": 300
+  },
+  {
+    "native_records": 10,
+    "native_sessions": 10,
+    "original_device_state_unchanged": true,
+    "platform": "Corteza 2026.9.1",
+    "result": "PASS",
+    "source": "synthetic contract fixtures; no real camera",
+    "technical_states": 3
+  }
+]

@@ -257,7 +257,7 @@ def is_recording_with_lag(root_dir: Path, uid: str, camera_type: str, max_lookba
 
 
 def find_missing_records(cameras, scenario: str, default_root_dir: Path, local_roots, min_files: int,
-                         max_lookback_hours: int, logger: logging.Logger, current_time: datetime = None) -> list:
+                         max_lookback_hours: int, logger: logging.Logger, current_time: datetime = None, checks=None, collector_tz=None) -> list:
     """Обходит все камеры и возвращает список «камера (зона)», для которых не найдено записей."""
     missing_records = []
     for area, cam_list in cameras.items():
@@ -265,9 +265,11 @@ def find_missing_records(cameras, scenario: str, default_root_dir: Path, local_r
             uid = cam["uid"]
             cam_id = cam["id"]
             root_dir = default_root_dir
+            collector_root = default_root_dir
             if scenario == "local":
                 camera_root_key = cam.get("root_key", "default")
                 resolved_root = local_roots.get(camera_root_key)
+                collector_root = Path(resolved_root) if resolved_root is not None else None
                 if resolved_root is None:
                     logger.warning(
                         "root_key '%s' not found for camera %s, fallback to %s",
@@ -281,11 +283,26 @@ def find_missing_records(cameras, scenario: str, default_root_dir: Path, local_r
             elif cam_id.startswith("xiaomi"):
                 camera_type, path_builder = "Xiaomi", xiaomi_path_builder
             else:
+                camera_type, path_builder = None, None
+            if checks is not None:
+                from scheduler_runner.tasks.cameras.camera_collector import check_camera
+                checks.append(check_camera(
+                    cam_id, "local_archive" if scenario == "local" else "cloud_archive",
+                    collector_root, uid, path_builder, CAMERA_DIRS.get(camera_type),
+                    min_files, max_lookback_hours,
+                    current_time.replace(tzinfo=collector_tz) if collector_tz is not None else current_time,
+                ))
+            if camera_type is None:
                 continue
-            if has_recent_records(root_dir, uid, min_files, max_lookback_hours, path_builder, logger, camera_type, current_time):
-                continue
-            if is_recording_with_lag(root_dir, uid, camera_type, max_lookback_hours, logger, current_time):
-                continue
+            try:
+                if has_recent_records(root_dir, uid, min_files, max_lookback_hours, path_builder, logger, camera_type, current_time):
+                    continue
+                if is_recording_with_lag(root_dir, uid, camera_type, max_lookback_hours, logger, current_time):
+                    continue
+            except OSError:
+                if checks is None or checks[-1].reason != "source_unavailable":
+                    raise
+                logger.warning("Structured lab scan: unavailable source")
             missing_records.append(f"{cam_id} ({area})")
     return missing_records
 
@@ -330,7 +347,7 @@ def plan_notifications(state: Dict, missing: List[str], now: datetime, remind_ho
             reminder = True
     return {"missing": missing if (new or reminder) else [], "reminder": reminder and not new, "recovered": recovered}
 
-def main() -> None:
+def main(*, collect_checks=None, collector_tz=None) -> None:
     """
     Основная функция скрипта мониторинга видеозаписей.
 
@@ -385,10 +402,26 @@ def main() -> None:
     check_type_str = "на компьютере" if scenario == "local" else "в облаке"
     scan_timeout = scenario_config.get("SCAN_TIMEOUT_SECONDS", 40)
 
+    checks = [] if collect_checks is not None else None
+    scan_at = current_time
+    if checks is not None and scan_at is None:
+        scan_at = datetime.now()
+    # Do not publish from inside the timed worker: a late worker must not publish
+    # contradictory partial results after its caller has reported a timeout.
+    extra = (checks, collector_tz) if checks is not None else ()
     finished, missing_records = call_with_timeout(
         find_missing_records, scan_timeout,
-        cameras, scenario, default_root_dir, local_roots, args.min_files, max_lookback_hours, logger, current_time,
+        cameras, scenario, default_root_dir, local_roots, args.min_files, max_lookback_hours, logger, scan_at, *extra,
     )
+    if collect_checks is not None:
+        if not finished:
+            from scheduler_runner.tasks.cameras.camera_collector import CameraCheck
+            collect_checks((CameraCheck(
+                None, "local_archive" if scenario == "local" else "cloud_archive",
+                scan_at.replace(tzinfo=collector_tz) if collector_tz is not None else scan_at, "unknown", "timeout",
+            ),))
+        else:
+            collect_checks(tuple(checks))
     if not finished:
         message = (
             f"🔴 ПВЗ: {SCRIPT_CONFIG.get('PVZ_ID', '-')}, не удалось проверить записи камер {check_type_str}: "

@@ -1,0 +1,169 @@
+{
+  "candidate_suites": [
+    {
+      "commit": "08378600ddcf0bfba26b9049911aa8a8c94beb9d",
+      "entrypoint": "tools/agent-lab/sqlite/test_schema.py",
+      "result": "PASS",
+      "seconds": 0.059163,
+      "selectors": [],
+      "sha256": "4998b6d96592536b4687d20807ee4a7b0972945cd24f1ff3b41e1603c1a57c2a",
+      "tests": 4
+    },
+    {
+      "commit": "08378600ddcf0bfba26b9049911aa8a8c94beb9d",
+      "entrypoint": "tools/agent-lab/test_pipeline_contract.py",
+      "result": "PASS",
+      "seconds": 0.042843,
+      "selectors": [],
+      "sha256": "0df8356d10154fab4949109ed4ed33b74f24947bb506dcbd104cdce2d7f55be2",
+      "tests": 3
+    },
+    {
+      "commit": "08378600ddcf0bfba26b9049911aa8a8c94beb9d",
+      "entrypoint": "tools/agent-lab/test_pipeline_store.py",
+      "result": "PASS",
+      "seconds": 0.275131,
+      "selectors": [],
+      "sha256": "64379201f103c651f0d49c576997a94dc225f9ff317f6861c476f621ce76ba02",
+      "tests": 7
+    },
+    {
+      "commit": "08378600ddcf0bfba26b9049911aa8a8c94beb9d",
+      "entrypoint": "tools/agent-lab/test_delivery.py",
+      "result": "PASS",
+      "seconds": 0.143382,
+      "selectors": [],
+      "sha256": "a3cf772aa79670a03dd6009ee977919e2492e14c639415a4bfc8caae566485a4",
+      "tests": 8
+    },
+    {
+      "commit": "08378600ddcf0bfba26b9049911aa8a8c94beb9d",
+      "entrypoint": "tools/agent-lab/edge/test_edge_import.py",
+      "result": "PASS",
+      "seconds": 0.062164,
+      "selectors": [],
+      "sha256": "5949005224304ac61e36bbd83a28b5433585a68e14f00fb28cc33d52c41b5c62",
+      "tests": 6
+    },
+    {
+      "commit": "08378600ddcf0bfba26b9049911aa8a8c94beb9d",
+      "entrypoint": "tools/agent-lab/kpi/test_kpi_lab.py",
+      "result": "PASS",
+      "seconds": 0.048619,
+      "selectors": [],
+      "sha256": "3a111b53d83e34cbd4f997d75444207c03e0bd2d030876aaa529cf245d1ec68a",
+      "tests": 7
+    },
+    {
+      "commit": "08378600ddcf0bfba26b9049911aa8a8c94beb9d",
+      "entrypoint": "tools/agent-lab/test_receiver.py",
+      "result": "PASS",
+      "seconds": 0.153713,
+      "selectors": [
+        "ReceiverCase.test_partial_durable_restart_duplicate_conflict",
+        "ReceiverCase.test_concurrent_replay",
+        "ReceiverCase.test_scope_and_nonconforming",
+        "ReceiverCase.test_limits_and_duplicate_keys",
+        "ReceiverCase.test_offline_and_crash_recovery",
+        "ReceiverCase.test_uncertain_before_and_after_without_repost",
+        "ReceiverCase.test_projection_is_separate_and_ttl",
+        "ReceiverCase.test_preflight_refuses_nonlab_before_network"
+      ],
+      "sha256": "3a1eceda0464614900d1c5b7bfbb00fc418df06b3bdbfe2956ee4d2fd06daa5f",
+      "tests": 8
+    },
+    {
+      "commit": "08378600ddcf0bfba26b9049911aa8a8c94beb9d",
+      "entrypoint": "tools/agent-lab/test_acceptance_synthetic.py",
+      "result": "PASS",
+      "seconds": 1.442128,
+      "selectors": [],
+      "sha256": "38c1753d0b79bc21013e38a38b9d1b3bad3119cce61b1e12e892d95d5393a76e",
+      "tests": 2
+    },
+    {
+      "commit": "08378600ddcf0bfba26b9049911aa8a8c94beb9d",
+      "entrypoint": "tools/agent-lab/test_one_agent_db.py",
+      "result": "PASS",
+      "seconds": 0.067357,
+      "selectors": [],
+      "sha256": "b92e811a725adab358c182fcc9e72037bda4d369f050eee977adb733c31072b2",
+      "tests": 1
+    }
+  ],
+  "checks": {
+    "candidate_baseline": {
+      "adapter_digests": {
+        "camera_lab.py": "18aa97c368e1427e84af9f5b88822e4eb0adf6b3e1828bfa48ea9f01ac9db1fb",
+        "health_lab.py": "89e321f655752451e96818fe417d1355f42afd18c18f19e1ec2ec058c4c6ebcc",
+        "reports_lab.py": "dcdbec5fc6dba3146adc82e1e0660ead370f2930b9237656c3c5f75acbed2c53",
+        "run_lab.py": "767b5d1e06691cbd3668c99df53f9bd70d6a580c59ad31e4c404e03f7a5f5a25"
+      },
+      "commit": "08378600ddcf0bfba26b9049911aa8a8c94beb9d",
+      "domains": [
+        "camera",
+        "health",
+        "reports",
+        "scheduler"
+      ],
+      "intended_guard_blocks": 3,
+      "real_git_update": false,
+      "result": "PASS",
+      "seconds": 0.413222
+    },
+    "native_protection": {
+      "connect": "EPERM",
+      "inside_same_file_readback": 1,
+      "outside_existing": "SQLITE_READONLY",
+      "outside_new": "SQLITE_CANTOPEN",
+      "python_audit_hook": false,
+      "seconds": 0.027996
+    },
+    "original_baseline": {
+      "adapter_digests": {
+        "camera_lab.py": "b26236f696a840e66a8fde3469999c3534c010b60b10300d36572f36c394194a",
+        "health_lab.py": "7720229391a41e36e3fe019af765852e11d71d7745909b13dcd30d3513badb4b",
+        "reports_lab.py": "dcdbec5fc6dba3146adc82e1e0660ead370f2930b9237656c3c5f75acbed2c53",
+        "run_lab.py": "767b5d1e06691cbd3668c99df53f9bd70d6a580c59ad31e4c404e03f7a5f5a25"
+      },
+      "commit": "f0fa3c08bbd969fddc37cae20be0b8d4a612c6d9",
+      "domains": [
+        "camera",
+        "health",
+        "reports",
+        "scheduler"
+      ],
+      "intended_guard_blocks": 3,
+      "real_git_update": false,
+      "result": "PASS",
+      "seconds": 0.401437
+    }
+  },
+  "corteza": {
+    "reason": "approved isolated endpoint required",
+    "result": "NOT_RUN"
+  },
+  "format": "tz08-acceptance-v1",
+  "kpi": {
+    "authority_validated": false,
+    "publication_enabled": false
+  },
+  "offline_result": "PASS",
+  "runtime": {
+    "python": "3.12.16",
+    "sqlite": "3.55.0",
+    "system": "Linux"
+  },
+  "stop_conditions": [
+    "lost_local_committed_record",
+    "duplicate_business_effect",
+    "silent_registration_error",
+    "unexpected_namespace_or_profile_write",
+    "data_leak",
+    "unverified_enabled_kpi_source"
+  ],
+  "windows": {
+    "reason": "real isolated Windows environment required",
+    "result": "NOT_RUN"
+  }
+}

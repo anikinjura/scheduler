@@ -1,0 +1,29 @@
+{
+  "surface": "linux-synthetic-mock-not-corteza",
+  "virtual_shift_hours": 12,
+  "cameras": 4,
+  "outage_slots_5m": 6,
+  "elapsed_seconds": 1.32159,
+  "ingest_measurements_per_wall_second": 444.92,
+  "write_p50_ms": 0.6336,
+  "write_p95_ms": 0.8731,
+  "drain_total_wall_seconds": 0.811443,
+  "peak_pending": 40,
+  "peak_age_unconfirmed_virtual_ms": 1800000,
+  "combined_peak_db_bytes_observed": 1495040,
+  "max_single_wal_bytes_observed": 4152992,
+  "synthetic_transport_timeouts": 6,
+  "counts": {
+    "local_measurements": 588,
+    "outbox": {
+      "acked": 588
+    },
+    "receiver_inbox": {
+      "confirmed": 588
+    },
+    "telemetry_mock": 588,
+    "workflow_mock": 588,
+    "state_mock": 4
+  },
+  "note": "No real HTTP, Windows task, Corteza FINISH or capacity limit tested."
+}

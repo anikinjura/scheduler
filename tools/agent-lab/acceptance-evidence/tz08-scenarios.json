@@ -1,0 +1,124 @@
+{
+  "surface": "local-mock-not-corteza",
+  "phases": [
+    {
+      "scenario": "inbox durable; acknowledgment lost",
+      "local_measurements": 1,
+      "outbox": {
+        "pending": 1
+      },
+      "receiver_inbox": {
+        "pending": 1
+      },
+      "telemetry_mock": 0,
+      "workflow_mock": 0,
+      "state_mock": 0
+    },
+    {
+      "scenario": "same database reopened; replay acknowledged without a new inbox row",
+      "local_measurements": 1,
+      "outbox": {
+        "acked": 1
+      },
+      "receiver_inbox": {
+        "verified": 1
+      },
+      "telemetry_mock": 1,
+      "workflow_mock": 1,
+      "state_mock": 1
+    },
+    {
+      "scenario": "loss",
+      "local_measurements": 2,
+      "outbox": {
+        "acked": 2
+      },
+      "receiver_inbox": {
+        "verified": 2
+      },
+      "telemetry_mock": 2,
+      "workflow_mock": 2,
+      "state_mock": 1
+    },
+    {
+      "scenario": "recovery",
+      "local_measurements": 3,
+      "outbox": {
+        "acked": 3
+      },
+      "receiver_inbox": {
+        "verified": 3
+      },
+      "telemetry_mock": 3,
+      "workflow_mock": 3,
+      "state_mock": 1
+    },
+    {
+      "scenario": "source_unavailable",
+      "local_measurements": 4,
+      "outbox": {
+        "acked": 4
+      },
+      "receiver_inbox": {
+        "verified": 4
+      },
+      "telemetry_mock": 4,
+      "workflow_mock": 4,
+      "state_mock": 1
+    },
+    {
+      "scenario": "duplicate and older local sample",
+      "local_measurements": 5,
+      "outbox": {
+        "acked": 4
+      },
+      "receiver_inbox": {
+        "verified": 4
+      },
+      "telemetry_mock": 4,
+      "workflow_mock": 4,
+      "state_mock": 1
+    },
+    {
+      "scenario": "late distinct wire message retained; mock state unchanged",
+      "local_measurements": 5,
+      "outbox": {
+        "acked": 4
+      },
+      "receiver_inbox": {
+        "verified": 5
+      },
+      "telemetry_mock": 5,
+      "workflow_mock": 5,
+      "state_mock": 1
+    },
+    {
+      "scenario": "unknown device quarantined without inbox or telemetry write",
+      "local_measurements": 6,
+      "outbox": {
+        "acked": 4,
+        "quarantined": 1
+      },
+      "receiver_inbox": {
+        "verified": 5
+      },
+      "telemetry_mock": 5,
+      "workflow_mock": 5,
+      "state_mock": 1
+    },
+    {
+      "scenario": "projection expires; no extra telemetry write",
+      "local_measurements": 7,
+      "outbox": {
+        "acked": 5,
+        "quarantined": 1
+      },
+      "receiver_inbox": {
+        "verified": 6
+      },
+      "telemetry_mock": 6,
+      "workflow_mock": 6,
+      "state_mock": 1
+    }
+  ]
+}

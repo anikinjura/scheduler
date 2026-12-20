@@ -9,7 +9,7 @@ import os
 import random
 import sys
 import tempfile
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
@@ -26,10 +26,10 @@ def _require(test, detail):
         raise AssertionError(detail)
 
 
-def _main(module, args):
+def _main(module, args, **kwargs):
     with patch.object(sys, "argv", [module.__name__, *args]):
         try:
-            module.main()
+            module.main(**kwargs)
             return 0
         except SystemExit as exc:
             return exc.code
@@ -67,7 +67,7 @@ def _generate(generator, path, when, cameras, logger, *, written=None, prefix=Fa
         )
 
 
-def run(root: Path, emit, at: datetime | None = None):
+def run(root: Path, emit, at: datetime | None = None, *, collect_checks=None, collect_opening=None):
     """Run all five actual camera main functions inside a fresh child of root."""
     from config import base_config
     import scheduler_runner
@@ -145,12 +145,15 @@ def run(root: Path, emit, at: datetime | None = None):
                     "USER": "camera", "DETAILED_LOGS": False},
     }
 
-    def scan(scenario, when):
-        _require(_main(video, ["--check_type", scenario, "--current-time", when.isoformat()]) == 0,
+    def scan(scenario, when, status=0):
+        _require(_main(video, ["--check_type", scenario, "--current-time", when.isoformat()],
+                       collect_checks=collect_checks, collector_tz=timezone.utc) == status,
                  f"{scenario} video monitor error")
 
     with patch.multiple(video, SCRIPT_CONFIG=cfg, configure_logger=lambda **_: logger, send_telegram_notification=deliver):
         scan("local", clock)
+        if collect_checks is not None:
+            scan("local", clock)  # same logical sample, not a second revision
         scan("network", clock)
         _require(not messages, "fresh fixture caused notification")
         # No files for the upcoming window. mtime of current files is also too old by this scan.
@@ -184,9 +187,16 @@ def run(root: Path, emit, at: datetime | None = None):
         emit("cameras", "video_monitor", local_fresh=True, archive_fresh=True, loss=True, reminder=True,
              duplicate_suppressed=True, delayed_writes=True, recovery_retry=True)
         with patch.object(video, "call_with_timeout", return_value=(False, None)):
-            _require(_main(video, ["--check_type", "network", "--current-time", clock.isoformat()]) == 1,
-                     "video scan timeout did not fail")
+            scan("network", clock, 1)
             _require("зависло" in messages[-1], "no video timeout alert")
+        if collect_checks is not None:
+            with patch.dict(cfg["local"], {"LOCAL_ROOTS": {"default": d1, "second": box / "never-mounted"}}):
+                scan("local", reminder + timedelta(minutes=3))
+            resumed = reminder + timedelta(minutes=4)
+            for path, group in ((d1, {"склад": _CAMS["склад"]}),
+                                (d2, {"клиентская зона": _CAMS["клиентская зона"]})):
+                _generate(generator, path, resumed, group, logger)
+            scan("local", resumed)
 
     # Actual opening main scans filenames and mtime, with Windows boot/wake boundary injected.
     op = box / "opening"
@@ -201,16 +211,16 @@ def run(root: Path, emit, at: datetime | None = None):
     with patch.multiple(opening, SCRIPT_CONFIG=opening_cfg, configure_logger=lambda **_: logger,
                         get_system_boot_time=lambda: boot, get_wake_time=lambda: wake, date=FrozenDate,
                         send_telegram_notification=deliver):
-        _require(_main(opening, []) == 0, "opening failure")
+        _require(_main(opening, [], collect_opening=collect_opening, collector_tz=timezone.utc) == 0, "opening failure")
         _require("08:45:00 (источник: включение компьютера)" in messages[-1], "boot not selected")
         with patch.object(opening, "get_system_boot_time", return_value=None):
-            _require(_main(opening, []) == 0 and "08:53:00 (источник: выход из сна)" in messages[-1],
+            _require(_main(opening, [], collect_opening=collect_opening, collector_tz=timezone.utc) == 0 and "08:53:00 (источник: выход из сна)" in messages[-1],
                      "wake not selected when boot unavailable")
         with patch.multiple(opening, get_system_boot_time=lambda: None, get_wake_time=lambda: None):
-            _require(_main(opening, []) == 0 and "08:58:03 (источник: камеры)" in messages[-1],
+            _require(_main(opening, [], collect_opening=collect_opening, collector_tz=timezone.utc) == 0 and "08:58:03 (источник: камеры)" in messages[-1],
                      "camera frame not selected as fallback")
             frame.unlink()
-            _require(_main(opening, []) == 0 and "ни один" in messages[-1].lower(), "missing data warning absent")
+            _require(_main(opening, [], collect_opening=collect_opening, collector_tz=timezone.utc) == 0 and "ни один" in messages[-1].lower(), "missing data warning absent")
     emit("cameras", "opening", boot="08:45:00", wake="08:53:00", first_frame="08:58:03", absent_checked=True)
 
     # Real cloud test probes a temporary file in a local directory. Inject only the hung timeout.

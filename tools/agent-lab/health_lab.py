@@ -1,5 +1,6 @@
 """Offline case-driven rehearsal of the actual scheduler health CLI."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from subprocess import TimeoutExpired
 import ast
 import json
 import logging
@@ -68,7 +69,7 @@ def _logs(root, now, config):
             p.write_text(f"{ts} Задача '{task}' успешно завершена\n", encoding="utf-8")
 
 
-def run(root: Path, emit):
+def run(root: Path, emit, *, collect_health=None):
     from scheduler_runner.tasks.system import HealthMonitorScript as health
     # Read the real output schema as literal data, without importing SDK or credentials.
     sheet_file = Path(health.__file__).parent / "config" / "health_sheets_config.py"
@@ -161,7 +162,7 @@ def run(root: Path, emit):
               patch.object(health, "upload_rows", side_effect=fake_upload_rows),
               patch.object(health, "send_alert_message", side_effect=fake_notify),
               patch.dict(sys.modules, {sheet_module: sheets})):
-            health.main()
+            health.main(collect_health=collect_health, collector_tz=timezone.utc)
 
         out = json.loads(output_path.read_text(encoding="utf-8"))
         records[case] = out["health"]
@@ -184,6 +185,22 @@ def run(root: Path, emit):
     assert "smart" in records["limited"]["probe_limited"]
     assert set(notices) == {"fault", "recovered"}, notices
     assert len(notices["fault"]) == len(notices["recovered"]) == 1
+
+    if collect_health is not None:
+        for timed_out in (False, True):
+            def failed(*args, **kwargs):
+                if timed_out:
+                    raise TimeoutExpired("fixture", 1)
+                return SimpleNamespace(returncode=1, stdout=b"", stderr=b"denied: do not persist")
+            with (patch.object(health, "subprocess", SimpleNamespace(run=failed, TimeoutExpired=TimeoutExpired)),
+                  patch.object(health, "parse_arguments", return_value=args),
+                  patch.object(health, "configure_logger", return_value=logger)):
+                try:
+                    health.main(collect_health=collect_health, collector_tz=timezone.utc)
+                except SystemExit as exc:
+                    assert exc.code == 1
+                else:
+                    raise AssertionError("ProbeError was not actionable")
 
     # Candidate future observations, deliberately not fed as current production contract.
     future = {

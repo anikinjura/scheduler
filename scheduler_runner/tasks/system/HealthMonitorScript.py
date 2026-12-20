@@ -453,7 +453,7 @@ def notify_and_save(result, health_row: Dict[str, Any], state_file: str, pvz_id:
         logger.error(f"HEALTH_NOTIFY_FAILED: {sent.get('error', sent)}")
 
 
-def main() -> None:
+def main(*, collect_health=None, collector_tz=None) -> None:
     from scheduler_runner.tasks.system.health_alerts import evaluate
 
     args = parse_arguments()
@@ -462,12 +462,18 @@ def main() -> None:
     try:
         health_row, disk_rows, probe = collect(SCRIPT_CONFIG, args.hours, PVZ_ID)
     except ProbeError as e:
+        if collect_health is not None:
+            from scheduler_runner.tasks.system.health_collector import probe_failure
+            collect_health(probe_failure(datetime.now(), isinstance(e.__cause__, subprocess.TimeoutExpired), collector_tz))
         logger.error(f"HEALTH_PROBE_FAILED: {e}")
         sys.exit(1)
 
     state_file = args.state_file or SCRIPT_CONFIG["STATE_FILE"]
     result = evaluate(health_row, disk_rows, load_state(state_file, logger), datetime.now(), SCRIPT_CONFIG["ALERTS"])
     health_row["status"], health_row["alerts"] = result.status, result.codes
+    if collect_health is not None:
+        from scheduler_runner.tasks.system.health_collector import normalize_health
+        collect_health(normalize_health(health_row, disk_rows, probe, collector_tz))
 
     logger.info(format_summary(health_row))
     for disk_row in disk_rows:

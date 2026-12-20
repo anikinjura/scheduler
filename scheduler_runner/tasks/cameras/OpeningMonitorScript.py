@@ -323,7 +323,7 @@ def send_telegram_notification(message: str, main_logger=None) -> bool:
 
     return notification_result.get("success", False)
 
-def main():
+def main(*, collect_opening=None, collector_tz=None):
     """
     Основная функция скрипта.
     """
@@ -375,6 +375,10 @@ def main():
                 logger.info(f"Время выхода из спящего режима: {wake_time}")
             else:
                 logger.warning("Не удалось получить время выхода из спящего режима")
+
+        if collect_opening is not None and combined_analysis_enabled:
+            from scheduler_runner.tasks.system.health_collector import opening_evidence
+            collect_opening(opening_evidence(boot_time, wake_time, collector_tz))
 
         # Получаем время первого кадра с камер
         earliest_time = None
