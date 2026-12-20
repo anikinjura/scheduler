@@ -1,0 +1,66 @@
+{
+  "acknowledged": 2,
+  "cloud_unchanged": true,
+  "health_unchanged": true,
+  "originalReceipt": "c01d952aaa4946a397dd7aa6bf7765a4",
+  "wire": [
+    {
+      "agentCode": "lab-agent",
+      "deviceCode": "lab-opening",
+      "messageId": "5f2a7f66-affc-49c4-a72c-e51bf3aae107",
+      "observedAt": "2026-12-20T22:41:47.017Z",
+      "payload": {
+        "boot": {
+          "at": "2026-12-19T13:30:00.000Z",
+          "sampledAt": "2026-12-20T09:30:00.000Z",
+          "status": "observed"
+        },
+        "firstFile": {
+          "at": "2026-12-20T22:41:36.000Z",
+          "family": "unv",
+          "status": "observed"
+        },
+        "localDate": "2026-12-20",
+        "wake": {
+          "at": "2026-12-20T22:41:36.000Z",
+          "provider": "Microsoft-Windows-Power-Troubleshooter",
+          "status": "observed"
+        }
+      },
+      "pickupPointCode": "lab-point",
+      "reason": "observed",
+      "revision": 1,
+      "schemaVersion": 1,
+      "stream": "opening_evidence"
+    },
+    {
+      "agentCode": "lab-agent",
+      "deviceCode": "lab-opening",
+      "messageId": "1b4bb3a6-c8b8-4d87-857c-c385f338282c",
+      "observedAt": "2026-12-20T22:41:47.313Z",
+      "payload": {
+        "archiveEvidence": {
+          "at": "2026-12-20T22:41:37.000Z",
+          "family": "xiaomi",
+          "status": "observed"
+        },
+        "hostBoot": {
+          "at": null,
+          "sampledAt": "2026-12-20T09:30:00.000Z",
+          "status": "stale"
+        },
+        "hostWake": {
+          "at": null,
+          "provider": null,
+          "status": "missing"
+        },
+        "observationDay": "2026-12-20"
+      },
+      "pickupPointCode": "lab-point",
+      "reason": "partial",
+      "revision": 2,
+      "schemaVersion": 2,
+      "stream": "opening_evidence"
+    }
+  ]
+}

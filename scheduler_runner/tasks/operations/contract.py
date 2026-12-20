@@ -17,6 +17,7 @@ class Stream:
     route: str
     fields: tuple
     validate_reading: object
+    validate_envelope: object = None
 
 
 def canonical(obj):
@@ -85,5 +86,8 @@ def validate(stream, doc, profiles):
     if type(doc["payload"]) is not dict or set(doc["payload"]) != set(mapping.values()):
         raise ValueError("invalid payload")
     millis(doc["observedAt"])
-    stream.validate_reading(doc["reason"], {key: doc["payload"][wire] for key, wire in mapping.items()})
+    reading = {key: doc["payload"][wire] for key, wire in mapping.items()}
+    stream.validate_reading(doc["reason"], reading)
+    if stream.validate_envelope is not None:
+        stream.validate_envelope(doc, reading)
     return doc
