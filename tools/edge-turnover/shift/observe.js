@@ -40,7 +40,7 @@
       if (!tab) throw Error("Missing tab key")
       const id=crypto.randomUUID(), row={...event,tab}
       return chrome.storage.local.get("edge-native-test-enabled").then(state=>{
-        if (state["edge-native-test-enabled"]!==true) return chrome.storage.local.set({["event-"+id]:row})
+        if (state["edge-native-test-enabled"]!==true) return chrome.storage.local.set({["event-"+id]:tagJournalEvent(row)})
         return chrome.runtime.sendMessage({kind:"diagnostic-event",event:row,id}).then(result=>{
           if (!result?.ok) throw Error("local_write_failed")
         })

@@ -42,10 +42,11 @@ async function refresh() {
   const today = new Date(Date.now()+10800000).toISOString().slice(0,10)
   const events = keys.map(k=>data[k]).filter(e=>new Date(Date.parse(e.at)+10800000).toISOString().startsWith(today))
   const count = kind => events.filter(e=>e.kind === kind).length
-  ui("coverage").textContent = "0.10.1 · Сегодня МСК · HTTP " + count("http") + " · JSON " +
+  ui("build").textContent = "Сборка расширения: " + (currentExtensionBuild() || "не определена")
+  ui("coverage").textContent = "Сегодня (МСК) · HTTP " + count("http") + " · JSON " +
     events.filter(e=>e.kind==="schema" && e.result==="ok").length + " из " + count("schema") + " проверок · Снимков цен " + count("snapshot") + " · Ошибок снимков " + count("snapshot-error")
   const capture = shiftStats(events).capture
-  ui("capture").textContent = "С 0.10.1: кандидатов " + capture.detected + " · Сохранено " + capture.saved +
+  ui("capture").textContent = "За сегодня (МСК): кандидатов " + capture.detected + " · Сохранено " + capture.saved +
     " · Повторов " + capture.duplicates + " · Отклонено " + capture.rejected + " · Сбоев " + capture.failed +
     " · Пауза " + capture.skipped + " · Неполных " + capture.partial
   ui("export").textContent = "Автоэкспорт · " + (data.exportStatus || "ожидается в 21:15 МСК")
@@ -62,7 +63,7 @@ async function refresh() {
     const events = Object.keys(current).filter(k => k.startsWith("event-"))
       .map(k => current[k]).sort((a,b) => a.at.localeCompare(b.at) || String(a.page).localeCompare(String(b.page)) || a.sequence - b.sequence)
     const a = document.createElement("a")
-    a.href = URL.createObjectURL(new Blob([JSON.stringify({version:11,stats:shiftStats(events),events},null,2)],{type:"application/json"}))
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(shiftExportDocument(events),null,2)],{type:"application/json"}))
     a.download = "pvz-shift-v11.json"
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href),10000)

@@ -1,5 +1,5 @@
 // Bounded local-only queue. Retry identical keys so an uncertain write cannot duplicate data.
-function createSnapshotStore({local,session,tabKey,publish=null,clock=()=>new Date(),wait=ms=>new Promise(r=>setTimeout(r,ms))}) {
+function createSnapshotStore({local,session,tabKey,publish=null,tag=row=>row,clock=()=>new Date(),wait=ms=>new Promise(r=>setTimeout(r,ms))}) {
   let queue = Promise.resolve(), pending = 0
   const uuid = value => typeof value === "string" && /^[0-9a-f-]{36}$/.test(value)
   const retry = async action => {
@@ -30,7 +30,7 @@ function createSnapshotStore({local,session,tabKey,publish=null,clock=()=>new Da
       const newFailures = failed - (audit.failed || 0)
       if (newFailures) event.reasons[reason] = (event.reasons[reason] || 0) + newFailures
       // Session survives worker suspension; if local storage is full this is visible in exports.
-      try { await session.set({[key]:event}) } catch { /* caller shows a live storage error */ }
+      try { await session.set({[key]:tag(event)}) } catch { /* caller shows a live storage error */ }
       return {ok:false,reason}
     }
     if (pending >= 20) return failure("queue-limit")

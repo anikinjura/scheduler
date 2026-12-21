@@ -68,6 +68,8 @@ chrome.runtime.onStartup.addListener(spoolSustain)
 chrome.alarms.onAlarm.addListener(a=>{if(a.name==="edge-native-test")scheduleSpool().catch(()=>{})})
 let journalTransportWarning=null
 async function journalCommit(updates,batchId,rows) {
+  // Retain capture provenance in the journal, not in v1/v2 packets or their IDs.
+  updates=Object.fromEntries(Object.entries(updates).map(([key,row])=>[key,tagJournalEvent(row)]))
   let settings
   try { settings=await freshTransferSettings() } catch {
     journalTransportWarning="permission_check_unavailable"
@@ -127,7 +129,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   return true
 })
 const snapshotStore = createSnapshotStore({local:chrome.storage.local,session:chrome.storage.session,
-  tabKey:getTabKey,publish:journalCommit})
+  tabKey:getTabKey,publish:journalCommit,tag:tagJournalEvent})
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.kind !== "snapshots") return
   if (sender.id !== chrome.runtime.id || !Number.isInteger(sender.tab?.id) || sender.frameId !== 0 ||

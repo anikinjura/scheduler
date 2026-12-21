@@ -6,6 +6,15 @@ const profile=fs.mkdtempSync(require('node:path').join(os.tmpdir(),'pvz-snapshot
  let ctx=await chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,args:['--disable-extensions-except='+ext,'--load-extension='+ext]})
  try {
  const w=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker',{timeout:5000})
+ const initial=await w.evaluate(async()=>{
+   const state=await chrome.storage.local.get(["edge-native-test-enabled","edge-native-price-test-enabled"])
+   return {build:chrome.runtime.getManifest().version, native:state["edge-native-test-enabled"]===true,
+     prices:state["edge-native-price-test-enabled"]===true,
+     permission:await chrome.permissions.contains({permissions:["nativeMessaging"]})}
+ })
+ assert.equal(initial.native,false)
+ assert.equal(initial.prices,false)
+ assert.equal(initial.permission,false)
  const read=()=>w.evaluate(async()=>Object.values(await chrome.storage.local.get(null)).filter(e=>e.kind==='snapshot'))
  const posting={id:551782744865000,orderId:123456,price:240,currencyCode:'RUB',customer:{phone:'private-phone'},name:'private-name',
    items:[{id:10,price:240,currencyCode:'RUB',exemplars:[{id:12,price:120,currencyCode:'RUB'},{id:11,price:120,currencyCode:'RUB'}]}]}
@@ -49,6 +58,7 @@ const profile=fs.mkdtempSync(require('node:path').join(os.tmpdir(),'pvz-snapshot
  await pages[1].waitForTimeout(300)
  const events=await read()
  assert.equal(events.length,3)
+ assert.ok(events.every(e=>e._captureBuild===initial.build),'price journal provenance')
  assert.ok(events.every(e=>e.accounting==='unconfirmed'))
  assert.ok(events.every(e=>e.snapshot.postingId==='551782744865000'))
  assert.doesNotMatch(JSON.stringify(events),/private-phone|private-name|private-token|paymentAmount/)
@@ -66,6 +76,7 @@ const profile=fs.mkdtempSync(require('node:path').join(os.tmpdir(),'pvz-snapshot
  assert.equal((await read()).length,4,'pause')
  const audits=await w.evaluate(async()=>Object.values(await chrome.storage.local.get(null)).filter(e=>e.kind==='snapshot-batch'))
  assert.equal(audits.length,7)
+ assert.ok(audits.every(e=>e._captureBuild===initial.build),'receipt journal provenance')
  assert.equal(audits.reduce((n,e)=>n+e.saved,0),4)
  assert.equal(audits.reduce((n,e)=>n+e.duplicates,0),3)
  for(const a of audits) assert.equal(a.detected,a.saved+a.duplicates+a.rejected+a.failed+a.skipped)

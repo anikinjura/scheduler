@@ -92,3 +92,23 @@ async function removeShiftEvents(keys) {
   if (chrome.storage.session) await chrome.storage.session.remove(allowed)
   return allowed
 }
+
+const extensionBuildPattern = /^(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2,3}$/
+function currentExtensionBuild() {
+  const build = chrome.runtime.getManifest?.().version
+  return typeof build === "string" && extensionBuildPattern.test(build) ? build : null
+}
+function tagJournalEvent(row) {
+  const build = currentExtensionBuild()
+  return build ? {...row, _captureBuild:build} : row
+}
+function shiftExportDocument(journal, daily = {}) {
+  const events = [], eventBuilds = []
+  for (const {_captureBuild, ...row} of journal) {
+    events.push(row)
+    eventBuilds.push(typeof _captureBuild === "string" && extensionBuildPattern.test(_captureBuild) ? _captureBuild : null)
+  }
+  const exporterBuild = currentExtensionBuild()
+  return {version:11,stats:shiftStats(events),...daily,events,
+    ...(exporterBuild ? {exporterBuild,eventBuilds} : {})}
+}

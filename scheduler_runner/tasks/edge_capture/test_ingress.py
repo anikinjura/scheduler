@@ -32,6 +32,23 @@ class IngressTests(unittest.TestCase):
         self.assertNotIn(b"10001",manual.rows[1].data)
         self.assertNotIn(b"price",manual.rows[1].data)
 
+    def test_exporter_build_is_not_event_build_or_row_identity(self):
+        for name in ("v11-manual.json", "v11-daily.json"):
+            doc = self.load(name)
+            builds = [None, "0.10.1", "0.11.0"]
+            upgraded = dict(doc, exporterBuild="0.11.0", eventBuilds=builds)
+            result = from_export(json.dumps(upgraded).encode(), SCOPE)
+            self.assertEqual(result.rows, self.vector(name).rows)
+            for broken in (dict(upgraded, exporterBuild="x/0.11.0"),
+                           dict(upgraded, eventBuilds=["0.11.0"]),
+                           dict(upgraded, eventBuilds=[None, {}, "0.11.0"]),
+                           dict(upgraded, version=10)):
+                with self.assertRaisesRegex(Rejected, "invalid_export_provenance"):
+                    from_export(json.dumps(broken).encode(), SCOPE)
+            upgraded.pop("eventBuilds")
+            with self.assertRaisesRegex(Rejected, "invalid_export_provenance"):
+                from_export(json.dumps(upgraded).encode(), SCOPE)
+
     def test_live_and_file_use_same_privacy_keys(self):
         doc=self.load("v11-manual.json")
         snap=doc["events"][1]

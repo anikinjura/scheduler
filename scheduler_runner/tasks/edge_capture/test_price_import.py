@@ -38,6 +38,17 @@ class PriceImportTests(unittest.TestCase):
         result=subprocess.run([*command,str(path)],capture_output=True,text=True,timeout=10)
         return result.returncode,json.loads(result.stdout)
 
+    def test_readonly_result_unchanged_with_build_provenance(self):
+        for day in (None, "2026-12-20"):
+            source = self.write("v11.json", [fixture()], day=day)
+            before = self.invoke("check", source)
+            self.assertEqual(before[0], 0)
+            updated = json.loads(source.read_text())
+            updated.update(exporterBuild="0.11.0", eventBuilds=[None])
+            source.write_bytes(canonical(updated))
+            self.assertEqual(self.invoke("check", source), before)
+            self.assertFalse(self.path.exists())
+
     def test_check_dry_run_and_recover_legacy_then_enrich_live(self):
         raw=fixture()
         legacy=json.loads(json.dumps(raw))

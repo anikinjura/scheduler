@@ -245,10 +245,22 @@ def _normalize(doc, scope, source, batch_id, version, expected_day=None):
 
 def export_document(raw):
     doc = parse(raw,MAX_FILE)
-    _shape(doc,{"version","stats","events"},{"day","timezone"})
+    _shape(doc, {"version", "stats", "events"}, {"day", "timezone", "exporterBuild", "eventBuilds"})
     version = doc["version"]
     require(type(version) is int and version in (10,11),"unsupported_export_version")
     require(type(doc["stats"]) is dict,"invalid_stats")
+    if "exporterBuild" in doc or "eventBuilds" in doc:
+        def valid_build(value):
+            return isinstance(value, str) and re.fullmatch(
+                r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2,3}", value
+            ) is not None
+
+        builds, events = doc.get("eventBuilds"), doc["events"]
+        require(version == 11 and valid_build(doc.get("exporterBuild"))
+                and isinstance(events, list) and isinstance(builds, list)
+                and len(builds) == len(events) <= MAX_ROWS
+                and all(b is None or valid_build(b) for b in builds),
+                "invalid_export_provenance")
     expected = doc.get("day")
     if "day" in doc or "timezone" in doc:
         require(type(expected) is str and doc.get("timezone")=="Europe/Moscow" and
