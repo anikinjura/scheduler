@@ -1,0 +1,9 @@
+{
+  "scope": "synthetic_linux_source_file_existing_cloud_sender_https_loopback",
+  "before_enqueue": {"status": "missing"},
+  "before_send": {"status": "waiting", "pending": 1, "leased": 0, "lastAckAt": null},
+  "after_lost_ack_and_receiver_stopped": {"pending": 1, "leased": 0, "lastAckAt": null, "receiver_rows": 1},
+  "after_receiver_restart_duplicate_ack": {"status": "empty", "pending": 0, "leased": 0, "ackStatus": "known", "timestamp_equals_committed_local_mark": true, "same_receipt_and_payload": true},
+  "read_only": {"source_snapshots_equal": true, "inspector_audit_blocks_socket_and_file_writes": true, "real_wal_status": "unavailable", "after_wal_close_status": "empty"},
+  "windows_production_and_corteza": "not_run"
+}

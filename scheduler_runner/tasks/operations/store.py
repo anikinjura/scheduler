@@ -6,6 +6,7 @@ import sqlite3
 from uuid import uuid4
 
 from . import contract as c
+from ...utils.delivery.ack_marks import remember_ack
 from ..system.health_store import local_path
 
 APP_ID=0x50565A4F
@@ -200,7 +201,10 @@ class OperationsStore:
         if outcome not in ("acked","pending","quarantined") or (outcome=="acked")!=bool(receipt_id):
             raise ValueError("invalid settlement")
         with self._write() as db:
-            return db.execute("""UPDATE outbox SET state=?,token=NULL,expires=NULL,receipt=?,error=?,
+            changed = db.execute("""UPDATE outbox SET state=?,token=NULL,expires=NULL,receipt=?,error=?,
                                  retry=coalesce(?,retry) WHERE stream=? AND device=?
                                  AND message_id=? AND state='leased' AND token=? AND expires>?""",
                 (outcome,receipt_id,error_code,retry_at_ms,*self.scope,message_id,lease_token,now_ms)).rowcount==1
+            if changed and outcome=="acked":
+                remember_ack(db,*self.scope,now_ms)
+            return changed

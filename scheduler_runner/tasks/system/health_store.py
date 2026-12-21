@@ -5,6 +5,7 @@ import sqlite3
 from uuid import uuid4
 
 from . import health_contract as c
+from ...utils.delivery.ack_marks import remember_ack
 
 APP_ID=0x50565A48
 SCHEMA = (
@@ -169,10 +170,13 @@ class HealthStore:
         if outcome not in ("acked","pending","quarantined") or (outcome=="acked" and not receipt_id):
             raise ValueError("invalid_health_settlement")
         with self._write() as db:
-            return db.execute("""UPDATE outbox SET state=?,token=NULL,expires=NULL,
+            changed = db.execute("""UPDATE outbox SET state=?,token=NULL,expires=NULL,
                  receipt=?,error=?,retry=coalesce(?,retry)
                  WHERE message_id=? AND state='leased' AND token=? AND expires>?""",
                  (outcome,receipt_id,error_code,retry_at_ms,message_id,lease_token,now_ms)).rowcount==1
+            if changed and outcome=="acked":
+                remember_ack(db,c.STREAM,"",now_ms)
+            return changed
 
 
 def timestamp_ms(stamp):

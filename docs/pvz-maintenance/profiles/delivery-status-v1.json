@@ -1,0 +1,1 @@
+{"schemaVersion":1,"stream":"agent_delivery_status","fields":{"queueStream":"queueStream","status":"status","reason":"reason","pending":"pending","leased":"leased","quarantined":"quarantined","oldestWaitingMs":"oldestWaitingMs","lastAckAt":"lastAckAt","ackStatus":"ackStatus"}}
