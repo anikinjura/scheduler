@@ -54,7 +54,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 import logging
 
-def remove_old_files(target_folder: Path, days_threshold: int, logger: logging.Logger) -> Dict[str, int]:
+def remove_old_files(target_folder: Path, days_threshold: int, logger: logging.Logger, *, telemetry=None) -> Dict[str, int]:
     """
     Удаляет файлы в target_folder, которые старше days_threshold дней.
     Возвращает статистику: {'removed': <int>, 'errors': <int>}.
@@ -62,7 +62,11 @@ def remove_old_files(target_folder: Path, days_threshold: int, logger: logging.L
     removed = 0
     errors = 0
     now = datetime.datetime.now()
-    for root, _, files in os.walk(target_folder):
+    def scan_error(_):
+        telemetry.complete = False
+        telemetry.errors += 1
+    walk = os.walk(target_folder) if telemetry is None else os.walk(target_folder, onerror=scan_error)
+    for root, _, files in walk:
         for file in files:
             file_path = Path(root) / file
             try:
@@ -71,19 +75,30 @@ def remove_old_files(target_folder: Path, days_threshold: int, logger: logging.L
                     file_path.unlink()
                     logger.debug(f"Удалён старый файл: {file_path}")
                     removed += 1
+                elif telemetry is not None:
+                    telemetry.skipped_files += 1
             except Exception as e:
                 logger.warning(f"Ошибка при удалении файла {file_path}: {e}")
                 errors += 1
+    if telemetry is not None:
+        telemetry.removed_files += removed
+        telemetry.errors += errors
+        telemetry.complete &= not errors
     return {'removed': removed, 'errors': errors}
 
-def remove_empty_folders(target_folder: Path, logger: logging.Logger) -> Dict[str, int]:
+def remove_empty_folders(target_folder: Path, logger: logging.Logger, *, telemetry=None) -> Dict[str, int]:
     """
     Рекурсивно удаляет пустые папки в target_folder.
     Возвращает статистику: {'removed': <int>, 'errors': <int>}.
     """
     removed = 0
     errors = 0
-    for root, dirs, _ in os.walk(target_folder, topdown=False):
+    def scan_error(_):
+        telemetry.complete = False
+        telemetry.errors += 1
+    walk = (os.walk(target_folder, topdown=False) if telemetry is None else
+            os.walk(target_folder, topdown=False, onerror=scan_error))
+    for root, dirs, _ in walk:
         for d in dirs:
             dir_path = Path(root) / d
             try:
@@ -91,9 +106,15 @@ def remove_empty_folders(target_folder: Path, logger: logging.Logger) -> Dict[st
                     dir_path.rmdir()
                     logger.debug(f"Удалена пустая папка: {dir_path}")
                     removed += 1
+                elif telemetry is not None:
+                    telemetry.skipped_dirs += 1
             except Exception as e:
                 logger.warning(f"Ошибка при удалении папки {dir_path}: {e}")
                 errors += 1
+    if telemetry is not None:
+        telemetry.removed_dirs += removed
+        telemetry.errors += errors
+        telemetry.complete &= not errors
     return {'removed': removed, 'errors': errors}
 
 def copy_recent_files(
@@ -227,6 +248,7 @@ def remove_old_dated_folders(
     time_budget_seconds: Optional[float] = None,
     max_depth: int = 4,
     now: Optional[datetime.datetime] = None,
+    *, telemetry=None,
 ) -> Dict[str, Any]:
     """
     Удаляет целиком папки записей, у которых дата в имени старше days_threshold дней.
@@ -267,6 +289,8 @@ def remove_old_dated_folders(
                 old.append((span[0], Path(entry.path)))
             else:
                 kept_starts.append(span[0])
+                if telemetry is not None:
+                    telemetry.skipped_dirs += 1
 
     old.sort(key=lambda item: item[0])
     removed = 0
@@ -286,6 +310,11 @@ def remove_old_dated_folders(
             logger.warning(f"Ошибка при удалении папки {path}: {e}")
 
     remaining_old = len(old) - removed
+    if telemetry is not None:
+        telemetry.removed_dirs += removed
+        telemetry.remaining += remaining_old
+        telemetry.errors += errors
+        telemetry.complete &= not (errors or budget_exhausted)
     oldest_kept = min(kept_starts).strftime("%Y-%m-%d") if kept_starts else None
     return {
         "removed_folders": removed,

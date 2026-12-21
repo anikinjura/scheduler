@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "stream": "cleanup_result",
+  "fields": {
+    "runId": "runId",
+    "scenario": "scenario",
+    "unit": "unit",
+    "countsComplete": "countsComplete",
+    "removedFiles": "removedFiles",
+    "removedDirectories": "removedDirectories",
+    "skippedFiles": "skippedFiles",
+    "skippedDirectories": "skippedDirectories",
+    "errors": "errors",
+    "remainingOldDirectories": "remainingOldDirectories"
+  }
+}

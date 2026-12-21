@@ -1,0 +1,5 @@
+# Интерфейс для Updater и последующего состояния доставки
+
+Working tree cumulative на d0d18b3, без stage/commit/push. Не вносить новый DB-движок. В существующем `OperationsStore` добавлен общий `record_run(reading,reason,observed,profile,now_ms=...)`: Stream требуется иметь `runId` и явный `validate_envelope`, гарантирующий `messageId == runId`; свой contract validates UUID и исходы. Сравнение повтора сверяет UUID, scope, timestamp, reason и wire данные по сохранённой карте; новый runId всегда новая попытка независимо от одинаковых чисел. Copy остаётся через прежний фасад. Эту инфраструктуру можно применить к Updater, но собственные правила исполнения update/git, включая dry-run и эффекты, требуется проектировать отдельно.
+
+Прежний health также не объединять неявно. Для следующего stream зарегистрировать фиксированный route в LoopbackTransport/serve, передать Stream в operations_receiver.STREAMS и использовать отдельный inbox. Не повторять выполнения Update/Cleanup/Copy при retry sender. Для состояния передачи отдельно учитывать локальный outbox/ack и не делать сеть обязательной для чтения сводки.

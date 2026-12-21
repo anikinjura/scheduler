@@ -26,7 +26,7 @@ from scheduler_runner.utils.filesystem import (
 from scheduler_runner.utils.logging import configure_logger
 
 
-def parse_arguments() -> argparse.Namespace:
+def parse_arguments(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Удаление старых файлов и пустых папок",
         epilog="Пример: python -m scheduler_runner.tasks.cameras.CleanupScript --input_dir_scenario local --max_age_days 15 --detailed_logs",
@@ -36,12 +36,13 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--detailed_logs", dest="detailed_logs", action="store_true", help="Включить детализированные логи")
     parser.add_argument("--no-detailed_logs", dest="detailed_logs", action="store_false", help="Отключить детализированные логи")
     parser.set_defaults(detailed_logs=None)
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
-def execute_cleanup_operations(logger: logging.Logger, input_dir: Path, max_age_days: int) -> None:
-    file_result = remove_old_files(target_folder=input_dir, days_threshold=max_age_days, logger=logger)
-    folder_result = remove_empty_folders(target_folder=input_dir, logger=logger)
+def execute_cleanup_operations(logger: logging.Logger, input_dir: Path, max_age_days: int, *, telemetry=None) -> None:
+    opts = {} if telemetry is None else {"telemetry":telemetry}
+    file_result = remove_old_files(target_folder=input_dir, days_threshold=max_age_days, logger=logger, **opts)
+    folder_result = remove_empty_folders(target_folder=input_dir, logger=logger, **opts)
     logger.info(
         "Сводка (%s): удалено файлов=%d, ошибок файлов=%d, удалено папок=%d, ошибок папок=%d",
         input_dir,
@@ -53,9 +54,10 @@ def execute_cleanup_operations(logger: logging.Logger, input_dir: Path, max_age_
 
 
 def execute_dated_cleanup(logger: logging.Logger, input_dir: Path, max_age_days: int,
-                          time_budget_seconds: float = None) -> dict:
+                          time_budget_seconds: float = None, *, telemetry=None) -> dict:
+    opts = {} if telemetry is None else {"telemetry":telemetry}
     result = remove_old_dated_folders(
-        target_folder=input_dir, days_threshold=max_age_days, logger=logger, time_budget_seconds=time_budget_seconds,
+        target_folder=input_dir, days_threshold=max_age_days, logger=logger, time_budget_seconds=time_budget_seconds, **opts,
     )
     logger.info(
         "Сводка (%s): удалено папок с датой=%d, ошибок=%d, осталось старых=%d, самая старая оставшаяся дата=%s",
@@ -80,8 +82,8 @@ def get_scenario_config(scenario: str) -> dict:
     return SCRIPT_CONFIG[scenario]
 
 
-def main() -> None:
-    args = parse_arguments()
+def main(argv=None, *, result_callback=None) -> None:
+    args = parse_arguments() if argv is None else parse_arguments(argv)
     scenario_config = get_scenario_config(args.input_dir_scenario)
 
     max_age_days = args.max_age_days if args.max_age_days is not None else scenario_config["MAX_AGE_DAYS"]
@@ -99,11 +101,28 @@ def main() -> None:
         input_dirs = [scenario_config["CLEANUP_DIR"]]
 
     check_timeout = scenario_config.get("DIR_CHECK_TIMEOUT_SECONDS", 60)
+    telemetry = None
+    if result_callback is not None:
+        from uuid import uuid4
+        from .cleanup_observation import validate_reported
+        from ..operations.cleanup_result import CleanupAttempt
+
+        run_id = str(uuid4())
+        telemetry = CleanupAttempt(args.input_dir_scenario, bool(scenario_config.get("DATED_FOLDERS", False)))
+    opts = {} if telemetry is None else {"telemetry":telemetry}
     try:
         validated_dirs = []
         for input_dir in input_dirs:
             input_dir_path = Path(input_dir)
-            finished, writable = call_with_timeout(FileSystemUtils.validate_writable_path, check_timeout, input_dir_path)
+            check = FileSystemUtils.validate_writable_path if telemetry is None else validate_reported
+            finished, writable = call_with_timeout(check, check_timeout, input_dir_path)
+            if telemetry is not None:
+                if not finished:
+                    telemetry.complete, telemetry.blocked = False, "archive_timeout"
+                else:
+                    writable, blocked = writable
+                    if blocked:
+                        telemetry.complete, telemetry.blocked = False, blocked
             if not finished:
                 logger.critical("Директория не отвечает дольше %s с (зависла): %s", check_timeout, input_dir_path)
                 sys.exit(1)
@@ -118,15 +137,23 @@ def main() -> None:
                     "папки с датой" if dated else "файлы")
         for input_dir_path in validated_dirs:
             if dated:
-                execute_dated_cleanup(logger, input_dir_path, max_age_days, scenario_config.get("TIME_BUDGET_SECONDS"))
+                execute_dated_cleanup(logger, input_dir_path, max_age_days, scenario_config.get("TIME_BUDGET_SECONDS"), **opts)
             else:
-                execute_cleanup_operations(logger, input_dir_path, max_age_days)
+                execute_cleanup_operations(logger, input_dir_path, max_age_days, **opts)
 
     except Exception as e:
+        if telemetry is not None:
+            telemetry.errors += 1
+            telemetry.complete = False
         logger.critical("Процедура очистки завершена с ошибкой: %s", str(e), exc_info=True)
         sys.exit(1)
     finally:
         logger.info("Процедура очистки завершена.")
+        if telemetry is not None:
+            try:
+                result_callback(run_id, telemetry)
+            except Exception:
+                logger.warning("Не удалось сохранить локальный результат очистки.")
 
 
 if __name__ == "__main__":

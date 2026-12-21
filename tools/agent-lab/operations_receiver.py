@@ -14,10 +14,11 @@ import delivery
 from receiver import serve
 from scheduler_runner.tasks.operations import cloud, opening, contract as c, runtime
 from scheduler_runner.tasks.operations.copy_result import COPY
+from scheduler_runner.tasks.operations.cleanup_result import CLEANUP
 from scheduler_runner.tasks.system.health_store import local_path
 
 APP = 0x50564F49
-STREAMS = {stream.name: stream for stream in (cloud.CLOUD, opening.OPENING, COPY)}
+STREAMS = {stream.name: stream for stream in (cloud.CLOUD, opening.OPENING, COPY, CLEANUP)}
 
 
 class Inbox:

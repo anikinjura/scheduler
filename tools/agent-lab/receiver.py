@@ -181,7 +181,7 @@ class Receiver:
 
 def serve(receiver, *, tls_context, host="127.0.0.1", port=0, route="/ingest"):
     """Return a server for the caller to run; requires private loopback TLS."""
-    if host!="127.0.0.1" or tls_context is None or route not in ("/ingest", "/camera/ingest", "/edge/ingest", "/operations/cloud/ingest", "/operations/opening/ingest", "/operations/copy/ingest"):
+    if host!="127.0.0.1" or tls_context is None or route not in ("/ingest", "/camera/ingest", "/edge/ingest", "/operations/cloud/ingest", "/operations/opening/ingest", "/operations/copy/ingest", "/operations/cleanup/ingest"):
         raise ValueError("lab requires IPv4 loopback HTTPS")
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):

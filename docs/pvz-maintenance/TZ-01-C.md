@@ -1,0 +1,2 @@
+# C: доставка и проверка
+Вход B: передающий адаптер Cleanup и operations Store.record_run. Статический отдельный loopback HTTPS route и зарегистрированный синтетический receiver. Подтверждение после COMMIT, рестарт исходных pending с теми же ID/bytes/receipt без повторного удаления. Тесты исходных веток Cleanup/Copy, неизменность расписания, безопасные производственные подмены. Delta ZIP exact base.

@@ -119,11 +119,17 @@ class OperationsStore:
             return "recorded" if publish else "unchanged"
 
     def record_copy_attempt(self, reading, reason, observed, profile, *, now_ms):
-        """One completion = one durable UUID outbox event regardless of timestamp order."""
+        """Backward-compatible scope check for the original Copy adapter."""
         from .copy_result import COPY
 
         if self.stream != COPY:
             raise ValueError("copy result scope required")
+        return self.record_run(reading, reason, observed, profile, now_ms=now_ms)
+
+    def record_run(self, reading, reason, observed, profile, *, now_ms):
+        """One completion = one durable UUID outbox event regardless of timestamp order."""
+        if self.stream.validate_envelope is None or "runId" not in self.stream.fields:
+            raise ValueError("run result scope required")
         self.stream.validate_reading(reason, reading)
         if c.millis(observed)>now_ms+30_000:
             raise ValueError("invalid completion time")
@@ -133,16 +139,16 @@ class OperationsStore:
             existing = db.execute("SELECT stream,device,payload FROM outbox WHERE message_id=?", (mid,)).fetchone()
             if existing is not None:
                 if tuple(existing)[:2] != self.scope:
-                    raise ValueError("copy attempt identity conflict")
+                    raise ValueError("attempt identity conflict")
                 prior = c.strict_json(existing["payload"])
                 saved_profile = db.execute("SELECT map FROM profiles WHERE stream=? AND version=?",
                                           (self.scope[0],prior["schemaVersion"])).fetchone()
                 if saved_profile is None:
-                    raise ValueError("missing copy profile")
+                    raise ValueError("missing run profile")
                 mapping = c.profile(self.stream,c.strict_json(saved_profile[0]))["fields"]
                 if (prior["observedAt"] != observed or prior["reason"] != reason or
                         prior["payload"] != {wire: reading[key] for key, wire in mapping.items()}):
-                    raise ValueError("copy attempt identity conflict")
+                    raise ValueError("attempt identity conflict")
                 return "duplicate"
             version=profile["schemaVersion"]
             if not row:

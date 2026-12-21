@@ -1,0 +1,2 @@
+# B: один operations Store, явный вход
+Вход A: structured CleanupAttempt + прежняя orchestration. Обобщить сохранение отдельных UUID-результатов из Copy в API record_run, оставить Copy фасадом. Нет новой таблицы/DB/миграции. Отдельный Cleanup stream. Синтетическая временная папка только самосозданная, проверка типов ссылок, overlap и оба способа очистки; production только явный сценарий, своя локальная identity и конфиг legacy, fixed drive telemetry, сохранение без изменения exit и без HTTP.
