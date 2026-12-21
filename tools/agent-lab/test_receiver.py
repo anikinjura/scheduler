@@ -1,12 +1,14 @@
 import concurrent.futures
 import json
 from pathlib import Path
+import sqlite3
 import ssl
 import subprocess
 import tempfile
 import threading
 import unittest
 import urllib.request
+from unittest.mock import patch
 
 from compose_delivery import ComposeWorker
 from compose_fixture import MockCompose
@@ -45,6 +47,28 @@ class ReceiverCase(unittest.TestCase):
 
     def recv(self,*docs,auth=AUTH):
         return self.r.handle(auth,payload(*docs))
+
+    def test_initialization_releases_database_handle(self):
+        connect = sqlite3.connect
+        connections = []
+
+        def track(*args, **kwargs):
+            connection = connect(*args, **kwargs)
+            connections.append(connection)
+            return connection
+
+        path = self.db.path.with_name("init-only.db")
+        try:
+            with patch("receiver.sqlite3.connect", side_effect=track):
+                Inbox(path)
+            self.assertEqual(len(connections), 1)
+            with self.assertRaises(sqlite3.ProgrammingError):
+                connections[0].execute("SELECT 1")
+            # This also exercises real deletion on platforms with exclusive file handles.
+            path.unlink()
+        finally:
+            for connection in connections:
+                connection.close()
 
     def test_partial_durable_restart_duplicate_conflict(self):
         d=doc()

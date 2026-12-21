@@ -1,5 +1,5 @@
 """TZ05: synthetic lab receiver; no connections or services started on import."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -59,7 +59,7 @@ class Inbox:
         if type(lease_ms) is not int or lease_ms <= 0:
             raise ValueError("positive post lease required")
         self.path, self.now, self.lease_ms = path, now, lease_ms
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=FULL")
             db.executescript(SCHEMA)

@@ -9,7 +9,7 @@ import os
 import random
 import sys
 import tempfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
@@ -45,8 +45,15 @@ def _generator(source_root):
     return module
 
 
+def _fixture_instant(wall_time):
+    # Archive labels use local civil time, and the legacy check reads mtime as local.
+    # Convert that same civil time for the structured collector's UTC age calculation.
+    return wall_time.astimezone()
+
+
 def _stamp(path, mtime):
-    os.utime(path, (mtime.timestamp(), mtime.timestamp()))
+    stamp = _fixture_instant(mtime).timestamp()
+    os.utime(path, (stamp, stamp))
 
 
 def _generate(generator, path, when, cameras, logger, *, written=None, prefix=False):
@@ -147,7 +154,7 @@ def run(root: Path, emit, at: datetime | None = None, *, collect_checks=None, co
 
     def scan(scenario, when, status=0):
         _require(_main(video, ["--check_type", scenario, "--current-time", when.isoformat()],
-                       collect_checks=collect_checks, collector_tz=timezone.utc) == status,
+                       collect_checks=collect_checks, collector_tz=_fixture_instant(when).tzinfo) == status,
                  f"{scenario} video monitor error")
 
     with patch.multiple(video, SCRIPT_CONFIG=cfg, configure_logger=lambda **_: logger, send_telegram_notification=deliver):
@@ -208,19 +215,20 @@ def run(root: Path, emit, at: datetime | None = None, *, collect_checks=None, co
     opening_cfg = {"PVZ_ID": "LAB_PVZ", "SEARCH_DIRS": [op], "START_TIME": "08:00:00", "END_TIME": "10:00:00",
                    "USER": "operator", "TASK_NAME": "OpeningMonitorScript", "COMBINED_ANALYSIS_ENABLED": True,
                    "NOTIFICATION_CONNECTION_PARAMS": {"fixture": True}, "PRIORITY_SOURCE": "all"}
+    opening_tz = _fixture_instant(at).tzinfo
     with patch.multiple(opening, SCRIPT_CONFIG=opening_cfg, configure_logger=lambda **_: logger,
                         get_system_boot_time=lambda: boot, get_wake_time=lambda: wake, date=FrozenDate,
                         send_telegram_notification=deliver):
-        _require(_main(opening, [], collect_opening=collect_opening, collector_tz=timezone.utc) == 0, "opening failure")
+        _require(_main(opening, [], collect_opening=collect_opening, collector_tz=opening_tz) == 0, "opening failure")
         _require("08:45:00 (источник: включение компьютера)" in messages[-1], "boot not selected")
         with patch.object(opening, "get_system_boot_time", return_value=None):
-            _require(_main(opening, [], collect_opening=collect_opening, collector_tz=timezone.utc) == 0 and "08:53:00 (источник: выход из сна)" in messages[-1],
+            _require(_main(opening, [], collect_opening=collect_opening, collector_tz=opening_tz) == 0 and "08:53:00 (источник: выход из сна)" in messages[-1],
                      "wake not selected when boot unavailable")
         with patch.multiple(opening, get_system_boot_time=lambda: None, get_wake_time=lambda: None):
-            _require(_main(opening, [], collect_opening=collect_opening, collector_tz=timezone.utc) == 0 and "08:58:03 (источник: камеры)" in messages[-1],
+            _require(_main(opening, [], collect_opening=collect_opening, collector_tz=opening_tz) == 0 and "08:58:03 (источник: камеры)" in messages[-1],
                      "camera frame not selected as fallback")
             frame.unlink()
-            _require(_main(opening, [], collect_opening=collect_opening, collector_tz=timezone.utc) == 0 and "ни один" in messages[-1].lower(), "missing data warning absent")
+            _require(_main(opening, [], collect_opening=collect_opening, collector_tz=opening_tz) == 0 and "ни один" in messages[-1].lower(), "missing data warning absent")
     emit("cameras", "opening", boot="08:45:00", wake="08:53:00", first_frame="08:58:03", absent_checked=True)
 
     # Real cloud test probes a temporary file in a local directory. Inject only the hung timeout.
