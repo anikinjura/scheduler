@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS inbox_post_attempt (
  deadline_ms INTEGER NOT NULL,
  post_started INTEGER NOT NULL DEFAULT 0 CHECK(post_started IN (0,1))
 );
+CREATE TABLE IF NOT EXISTS inbox_lookup_retry (
+ receipt_id TEXT PRIMARY KEY NOT NULL,
+ not_before_ms INTEGER NOT NULL
+);
 """
 
 def clock():
@@ -125,11 +129,16 @@ class Inbox:
             self._expire(db, now)
             if db.execute("SELECT 1 FROM inbox WHERE stage='posting' LIMIT 1").fetchone():
                 return None
-            row = db.execute("""SELECT * FROM inbox WHERE stage='pending'
-                               ORDER BY received_ms,receipt_id LIMIT 1""").fetchone()
+            row = db.execute("""SELECT i.* FROM inbox AS i
+                               LEFT JOIN inbox_lookup_retry AS r USING (receipt_id)
+                               WHERE i.stage='pending'
+                                 AND (r.not_before_ms IS NULL OR r.not_before_ms<=?)
+                               ORDER BY coalesce(r.not_before_ms,i.received_ms),
+                                        i.received_ms,i.receipt_id LIMIT 1""", (now,)).fetchone()
             if row is None:
                 return None
             token = uuid.uuid4().hex
+            db.execute("DELETE FROM inbox_lookup_retry WHERE receipt_id=?", (row["receipt_id"],))
             db.execute("UPDATE inbox SET stage='posting' WHERE receipt_id=?", (row["receipt_id"],))
             db.execute("INSERT INTO inbox_post_attempt VALUES (?,?,?,0)",
                        (row["receipt_id"], token, now + self.lease_ms))
@@ -144,6 +153,27 @@ class Inbox:
                    AND EXISTS (SELECT 1 FROM inbox WHERE receipt_id=? AND stage='posting')""",
                 (receipt, token, self.now(), receipt),
             ).rowcount == 1
+
+    def defer_lookup(self, receipt, token, delay_ms):
+        """Retry only a live attempt that has not crossed the POST boundary."""
+        if type(delay_ms) is not int or not 1 <= delay_ms <= 86_400_000:
+            raise ValueError("lookup retry delay must be between 1 ms and 1 day")
+        with self.transaction() as db:
+            now = self.now()
+            changed = db.execute(
+                """UPDATE inbox SET stage='pending',note='READ_UNAVAILABLE'
+                   WHERE receipt_id=? AND stage='posting' AND EXISTS (
+                       SELECT 1 FROM inbox_post_attempt WHERE receipt_id=? AND token=?
+                       AND deadline_ms>? AND post_started=0
+                   )""", (receipt, receipt, token, now),
+            ).rowcount == 1
+            if changed:
+                db.execute(
+                    "INSERT OR REPLACE INTO inbox_lookup_retry VALUES (?,?)",
+                    (receipt, now + delay_ms),
+                )
+                db.execute("DELETE FROM inbox_post_attempt WHERE receipt_id=?", (receipt,))
+            return changed
 
     def advance(self,receipt,old_stage,new_stage,record_id=None,note=None,*,attempt_token=None):
         with self.transaction() as db:

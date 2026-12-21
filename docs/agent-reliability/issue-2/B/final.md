@@ -1,0 +1,4 @@
+- [x] Inspected exact pinned ComposeREST and fixture. POST and GET now share directory resolution and the same tenant/delegation checks.
+- [x] GET rejects each absent, wrong, duplicated or malformed single-value reference, even if the embedded observation matches. Unrelated multi-value fields do not substitute for any required link.
+- [x] Synthetic v1/v17 worker initial and lost-response/restart paths verified. Eighty negative subcases (five links × four failures × two profiles × two paths) never confirm and do not repost. Four positive cases confirm with one POST. Foreign grant revoked after POST prevents readback.
+- [ ] Native Corteza/operating target not run; fixture tests only.

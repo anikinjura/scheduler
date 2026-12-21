@@ -99,14 +99,18 @@ class ReceiverCase(unittest.TestCase):
         self.assertEqual(self.r.handle(AUTH,b'{"messages":[],"messages":[]}')[0],400)
 
     def test_offline_and_crash_recovery(self):
+        ticks = [NOW]
+        self.db.now = lambda: ticks[0]
         accepted=self.recv(doc())[1]["receipts"][0]["receiptId"]
         self.compose.fail="offline"
         self.assertEqual(self.w.tick(),"pending");self.assertEqual(self.compose.posts,0)
         self.compose.fail=None
+        self.assertIsNone(self.db.claim())
+        ticks[0] += 5_000
         row=self.db.claim()
         self.assertEqual(row["receipt_id"],accepted)
         # Another process cannot acquire the durable outstanding claim.
-        other=Inbox(self.db.path)
+        other=Inbox(self.db.path, now=lambda: ticks[0])
         self.assertIsNone(other.claim())
         self.assertEqual(other.stop_recover(),1)
         self.assertEqual(ComposeWorker(other,self.compose).reconcile(),[])

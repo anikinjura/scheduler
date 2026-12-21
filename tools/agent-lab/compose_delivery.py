@@ -1,13 +1,17 @@
 """Single-writer reconciliation and explicit downstream validation."""
 import json
+from compose_rest import ReadbackMismatch
 from receiver import delivery_key
 
 class Ambiguous(ValueError):
     pass
 
 class ComposeWorker:
-    def __init__(self,inbox,compose):
+    def __init__(self,inbox,compose,*,lookup_retry_ms=5_000):
+        if type(lookup_retry_ms) is not int or not 1 <= lookup_retry_ms <= 86_400_000:
+            raise ValueError("invalid lookup retry interval")
         self.inbox,self.compose=inbox,compose
+        self.lookup_retry_ms = lookup_retry_ms
 
     def tick(self):
         row=self.inbox.claim()
@@ -19,9 +23,13 @@ class ComposeWorker:
         try:
             # Only a lookup at this phase: safe to retry if the call fails.
             existing=self.compose.lookup(key)
-        except Exception:
-            changed = self.inbox.advance(receipt,"posting","pending",note="READ_UNAVAILABLE",attempt_token=token)
+        except ReadbackMismatch:
+            return self._uncertain(receipt, token, "READBACK_MISMATCH")
+        except OSError:
+            changed = self.inbox.defer_lookup(receipt, token, self.lookup_retry_ms)
             return "pending" if changed else None
+        except Exception:
+            return self._uncertain(receipt, token, "LOOKUP_UNEXPECTED")
         try:
             if existing is None:
                 if not self.inbox.begin_post(receipt, token):
@@ -30,8 +38,11 @@ class ComposeWorker:
                 existing = self.compose.lookup(key)
             return "confirmed" if self._confirm(row, doc, existing, token) else None
         except Exception:
-            changed = self.inbox.advance(receipt,"posting","uncertain",note="POST_OR_READBACK_UNCERTAIN",attempt_token=token)
-            return "uncertain" if changed else None
+            return self._uncertain(receipt, token, "POST_OR_READBACK_UNCERTAIN")
+
+    def _uncertain(self, receipt, token, note):
+        changed = self.inbox.advance(receipt,"posting","uncertain",note=note,attempt_token=token)
+        return "uncertain" if changed else None
 
     def _confirm(self, row, doc, found, token=None):
         if found is None:

@@ -25,11 +25,12 @@ class LocalCompose(ComposeREST):
         self.camera_profiles = profiles
         self.delegated_sites = frozenset(grant)
         self.telemetry_fields = {"edgeRevision", "edgeObservedMS", "edgeValidUntilMS", "edgeReceivedMS"}
-        self.modules = {"telemetry": {"moduleID": "234"}}
+        self.modules = {"telemetry": {"moduleID": "234"}, "tenant": {"moduleID":"235"}, "pickupPoint":{"moduleID":"236"}}
         self.foreign, self.home_tenant = foreign, home_tenant
         self.posts = 0
         self.records = {}
         self.raise_after_post = False
+        self.corrupt_post = None
 
     def _path(self, module):
         return f"/{module}/"
@@ -43,7 +44,7 @@ class LocalCompose(ComposeREST):
         }[module]
 
     def _search(self, module, field, value):
-        return [r for r in self.records.values() if self._values(r).get(field) == value]
+        return [r for r in self.records.values() if any(isinstance(v,dict) and v.get("name")==field and v.get("value")==value for v in r["values"])]
 
     def _request(self, method, path, query=None, body=None):
         if method == "POST":
@@ -51,13 +52,15 @@ class LocalCompose(ComposeREST):
             rid = str(800 + self.posts)
             values = copy.deepcopy(body["values"])
             self.records[rid] = {"recordID":rid,"namespaceID":"123","moduleID":"234","values":values}
+            if self.corrupt_post:
+                self.corrupt_post(self.records[rid])
             if self.raise_after_post:
                 raise TimeoutError("synthetic response lost")
             return self.records[rid]
         if path == "/tenant/301":
-            return {"recordID":"301","namespaceID":"123"}
+            return {"recordID":"301","namespaceID":"123","moduleID":"235"}
         if path == "/pickupPoint/401":
-            return {"recordID":"401","namespaceID":"123","values":[
+            return {"recordID":"401","namespaceID":"123","moduleID":"236","values":[
                 {"name":"tenant","value":self.home_tenant},{"name":"code","value":"home"}]}
         return self.records[path.split("/")[-1]]
 
@@ -110,6 +113,58 @@ class Profiles(unittest.TestCase):
             self.assertEqual(compose.posts,1)
             self.assertEqual(json.loads(inbox.rows()[0]["canonical"]),d)
 
+    def _exercise_worker(self, version, lost, mutate=None):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/"inbox.sqlite"
+            inbox=Inbox(path)
+            receive=Receiver(inbox,{KEY:"agent-a"},{"agent-a":("site-a",True)},
+                             [("agent-a","site-a","cam-a","cameraRecordingFresh","local_archive")],
+                             now=lambda:NOW,
+                             decode=lambda d: millis(contract.decode_message(d,self.profiles)["observedAt"]))
+            d=envelope(self.profiles[version],"case")
+            receipt,=receive.handle(AUTH,payload(d))[1]["receipts"]
+            self.assertEqual(receipt["status"],"accepted")
+            compose=LocalCompose(self.profiles)
+            compose.raise_after_post=lost
+            compose.corrupt_post=mutate
+            worker=ComposeWorker(inbox,compose)
+            worker.tick()
+            restarted=ComposeWorker(Inbox(path),compose)
+            if mutate is None:
+                if lost:
+                    self.assertEqual(restarted.reconcile(),[receipt["receiptId"]])
+                self.assertEqual(inbox.rows()[0]["stage"],"confirmed")
+            else:
+                self.assertEqual(restarted.reconcile(),[])
+                self.assertNotEqual(inbox.rows()[0]["stage"],"confirmed")
+                with self.assertRaises(ReadbackMismatch):
+                    compose.lookup(delivery_key(d))
+            restarted.tick()
+            self.assertEqual(compose.posts,1)
+
+    def test_both_versions_confirm_after_tick_and_lost_post_reconcile(self):
+        for version in (1,17):
+            for lost in (False,True):
+                with self.subTest(version=version,lost=lost):
+                    self._exercise_worker(version,lost)
+
+    def test_all_five_references_reject_wrong_missing_duplicate_or_malformed(self):
+        for version in (1,17):
+            for lost in (False,True):
+                for field in ("tenant","pickupPoint","sourceAgent","device","metricType"):
+                    for failure in ("wrong","missing","duplicate","malformed"):
+                        with self.subTest(version=version,lost=lost,field=field,failure=failure):
+                            def mutate(record):
+                                values=record["values"]
+                                current=next(v for v in values if v["name"]==field)
+                                if failure=="missing":
+                                    values.remove(current)
+                                elif failure=="duplicate":
+                                    values.append(dict(current))
+                                else:
+                                    current["value"]="999" if failure=="wrong" else [current["value"]]
+                            self._exercise_worker(version,lost,mutate)
+
     def test_invalid_missing_profile_wrong_identity_and_mismatched_readback(self):
         d = envelope(self.profiles[17],"nested")
         key = delivery_key(d)
@@ -139,6 +194,9 @@ class Profiles(unittest.TestCase):
         allowed = LocalCompose(self.profiles,foreign=True,grant={("agent-a","site-a")})
         allowed.create(key,d,NOW)
         self.assertEqual(allowed.lookup(key)[1],d)
+        allowed.delegated_sites=frozenset()
+        with self.assertRaisesRegex(ReadbackMismatch,"foreign site"):
+            allowed.lookup(key)
 
 
 if __name__ == "__main__":

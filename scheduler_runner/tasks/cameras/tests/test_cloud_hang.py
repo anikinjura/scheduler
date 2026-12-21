@@ -116,13 +116,17 @@ def test_videomonitor_network_hung_storage_sends_notification(monkeypatch):
 
 # --- CopyScript ---
 
-def test_copy_hung_destination_notifies_and_still_shuts_down(monkeypatch):
+@pytest.mark.parametrize("mode", ["test", "production"])
+def test_copy_hung_destination_notifies_and_obeys_shutdown_mode(monkeypatch, mode):
+    from config import base_config
+
+    monkeypatch.setattr(base_config, "ENV_MODE", mode)
     root = make_temp_dir("copy_hang")
     try:
         src = root / "src"
         src.mkdir()
         config = dict(copy_script.SCRIPT_CONFIG)
-        config.update({"PVZ_ID": "ЧЕБОКСАРЫ_144", "INPUT_DIRS": [str(src)], "OUTPUT_DIR": "O:/cameras/ChEBOKSARY_144",
+        config.update({"PVZ_ID": "ЧЕБОКСАРЫ_144", "INPUT_DIRS": [str(src)], "OUTPUT_DIR": str(root / "mock-hung-destination"),
                        "DEST_CHECK_TIMEOUT_SECONDS": 0.2, "SHUTDOWN_ENABLED": True, "SHUTDOWN_ON_FAILURE": True})
         monkeypatch.setattr(copy_script, "SCRIPT_CONFIG", config)
         monkeypatch.setattr(copy_script, "configure_logger", lambda **kwargs: DummyLogger())
@@ -136,7 +140,7 @@ def test_copy_hung_destination_notifies_and_still_shuts_down(monkeypatch):
             copy_script.main()
         assert exit_info.value.code == 1
         assert len(reasons) == 1 and "не отвечает" in reasons[0]
-        assert shutdowns == [False]
+        assert shutdowns == ([False] if mode == "production" else [])
     finally:
         cleanup_dir(root)
 
@@ -155,7 +159,11 @@ def test_copy_failure_without_shutdown_flag_does_not_shut_down(monkeypatch):
     assert shutdowns == []
 
 
-def test_copy_partial_errors_notify_exit_1_and_shut_down_once(monkeypatch):
+@pytest.mark.parametrize("mode", ["test", "production"])
+def test_copy_partial_errors_notify_exit_1_and_obey_shutdown_mode(monkeypatch, mode):
+    from config import base_config
+
+    monkeypatch.setattr(base_config, "ENV_MODE", mode)
     # 144, 10.10.2026: «Диск-О:» отключился посреди копирования — 12139 из 14715 файлов с ошибкой, задача «успешна»
     root = make_temp_dir("copy_partial")
     try:
@@ -179,6 +187,6 @@ def test_copy_partial_errors_notify_exit_1_and_shut_down_once(monkeypatch):
             copy_script.main()
         assert exit_info.value.code == 1
         assert len(reasons) == 1 and "12139 из 14715" in reasons[0]
-        assert shutdowns == [False]
+        assert shutdowns == ([False] if mode == "production" else [])
     finally:
         cleanup_dir(root)

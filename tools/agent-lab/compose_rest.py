@@ -86,19 +86,46 @@ class ComposeREST:
         assert re.fullmatch(r"[A-Za-z][A-Za-z0-9]*",field)
         if not CODE.fullmatch(value):
             raise ReadbackMismatch("bad directory/delivery component")
-        return self._request("GET",self._path(module),query={"query":field+" = '"+value+"'","limit":2})["set"]
+        result=self._request("GET",self._path(module),query={"query":field+" = '"+value+"'","limit":2})
+        rows=result.get("set")
+        if (type(rows) is not list or any(type(row) is not dict for row in rows) or
+                (result.get("filter") or {}).get("nextPage")):
+            raise ReadbackMismatch("record directory incomplete or malformed")
+        return rows
 
     @staticmethod
-    def _values(row):
-        return {v["name"]:v.get("value") for v in row["values"]}
+    def _values(row, strict=None):
+        items = row.get("values")
+        if type(items) is not list:
+            raise ReadbackMismatch("malformed record values")
+        values = {}
+        for item in items:
+            if type(item) is not dict or type(item.get("name")) is not str:
+                raise ReadbackMismatch("malformed record field")
+            name = item["name"]
+            if name in values and (strict is None or name in strict):
+                raise ReadbackMismatch("duplicate single-value record field")
+            values[name] = item.get("value")
+        return values
 
     def _resolve(self,module,code):
         rows=self._search(module,"code",code)
-        if len(rows)!=1 or self._values(rows[0]).get("code")!=code or rows[0].get("namespaceID")!=self.namespace_id:
+        if (len(rows)!=1 or rows[0].get("namespaceID")!=self.namespace_id or
+                rows[0].get("moduleID")!=self.modules[module]["moduleID"]):
             raise ReadbackMismatch("missing or ambiguous directory code")
-        return numeric(rows[0]["recordID"]),self._values(rows[0])
+        required={"code","tenant","status","pickupPoint"}
+        values=self._values(rows[0], strict=required)
+        if values.get("code")!=code:
+            raise ReadbackMismatch("directory code differs")
+        return numeric(rows[0]["recordID"]),values
 
     def lookup(self,key):
+        try:
+            return self._lookup(key)
+        except (ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError) as exc:
+            raise ReadbackMismatch("malformed confirmed readback") from exc
+
+    def _lookup(self,key):
         if not re.fullmatch(r"[0-9a-f]{64}",key):
             raise ReadbackMismatch("bad delivery key")
         rows=self._search("telemetry","edgeDeliveryKey",key)
@@ -113,11 +140,18 @@ class ComposeREST:
         current=self._request("GET",self._path("telemetry")+rid)
         if current["recordID"]!=rid or current["namespaceID"]!=self.namespace_id or current["moduleID"]!=self.modules["telemetry"]["moduleID"]:
             raise ReadbackMismatch("unexpected direct readback")
-        values=self._values(current)
+        singleton={"tenant","pickupPoint","sourceAgent","device","metricType","edgeDeliveryKey","edgePayload",
+                   "messageId","quality","reason","source","observedAt","validUntil","valueBoolean",
+                   "edgeRevision","edgeObservedMS","edgeValidUntilMS"}
+        values=self._values(current, strict=singleton)
         if values.get("edgeDeliveryKey")!=key:
             raise ReadbackMismatch("wrong delivery key")
         wire = json.loads(values["edgePayload"])
         doc = self._normalize(key, wire)
+        # A matching payload does not prove that the linked Compose records are correct.
+        for field, expected_id in self._expected_links(doc).items():
+            if numeric(values.get(field)) != expected_id:
+                raise ReadbackMismatch("stored reference differs")
         # Check the business fields, not just a copy of the input payload.
         for f in ("messageId","quality","reason","source"):
             if values.get(f)!=doc[f]:
@@ -147,8 +181,7 @@ class ComposeREST:
             raise ReadbackMismatch("delivery key does not identify this envelope")
         return observation
 
-    def create(self,key,wire,received_ms):
-        doc = self._normalize(key, wire)
+    def _expected_links(self, doc):
         pp,point=self._resolve("pickupPoint",doc["pickupPointCode"])
         ag,agent=self._resolve("sourceAgent",doc["agentCode"])
         dev,device=self._resolve("device",doc["deviceCode"])
@@ -158,9 +191,14 @@ class ComposeREST:
         tenant=numeric(point.get("tenant"))
         self._verify_site(doc, agent, pp, tenant)
         tenant_record=self._request("GET",self._path("tenant")+tenant)
-        if tenant_record.get("recordID")!=tenant or tenant_record.get("namespaceID")!=self.namespace_id:
+        if (tenant_record.get("recordID")!=tenant or tenant_record.get("namespaceID")!=self.namespace_id or
+                tenant_record.get("moduleID")!=self.modules["tenant"]["moduleID"]):
             raise ReadbackMismatch("tenant scope changed")
-        fields={"tenant":tenant,"pickupPoint":pp,"sourceAgent":ag,"device":dev,"metricType":metric,
+        return {"tenant":tenant,"pickupPoint":pp,"sourceAgent":ag,"device":dev,"metricType":metric}
+
+    def create(self,key,wire,received_ms):
+        doc = self._normalize(key, wire)
+        fields={**self._expected_links(doc),
                 "edgeDeliveryKey":key,"edgePayload":canonical(wire),"quality":doc["quality"],"reason":doc["reason"],
                 "validUntil":doc["validUntil"],"observedAt":doc["observedAt"],"receivedAt":stamp(received_ms),
                 "source":doc["source"],"messageId":doc["messageId"]}
@@ -183,9 +221,10 @@ class ComposeREST:
         from scheduler_runner.agent.identity import site_allowed
 
         home = self._request("GET", self._path("pickupPoint") + home_id)
-        if home.get("recordID") != home_id or home.get("namespaceID") != self.namespace_id:
+        if (home.get("recordID") != home_id or home.get("namespaceID") != self.namespace_id or
+                home.get("moduleID") != self.modules["pickupPoint"]["moduleID"]):
             raise ReadbackMismatch("agent home site readback scope changed")
-        values = self._values(home)
+        values = self._values(home, strict={"code","tenant"})
         if (values.get("tenant") != tenant or
                 not site_allowed(doc["agentCode"], values.get("code"), doc["pickupPointCode"], self.delegated_sites)):
             raise ReadbackMismatch("foreign site is not delegated within the tenant")

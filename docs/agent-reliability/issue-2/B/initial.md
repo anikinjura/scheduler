@@ -1,0 +1,3 @@
+- [ ] Inspect pinned adapter, fixture and worker.
+- [ ] Share exact trusted link resolution.
+- [ ] Prove direct and lost-response readback without additional POST.
