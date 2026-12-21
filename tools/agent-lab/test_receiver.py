@@ -56,6 +56,27 @@ class ReceiverCase(unittest.TestCase):
         dup=self.recv(doc(value=False))[1]["receipts"][0]
         self.assertEqual(dup["status"],"conflict");self.assertEqual(len(self.db.rows()),1)
 
+    def test_durable_receipt_does_not_expire_with_observation(self):
+        original = doc()
+        first = self.recv(original)[1]["receipts"][0]
+        self.r.inbox = Inbox(self.db.path)
+        self.r.now = lambda: NOW + 49 * 3600000
+        repeat, historical = self.recv(original, doc("new-id"))[1]["receipts"]
+        conflict, = self.recv(doc(value=False))[1]["receipts"]
+        self.assertEqual(repeat, dict(messageId="m1", status="duplicate", receiptId=first["receiptId"]))
+        self.assertEqual(historical["code"], "OBSERVATION_TIME")
+        self.assertEqual(conflict["code"], "ID_PAYLOAD_CONFLICT")
+        def retired(_):
+            raise ValueError("unsupported_schema")
+        self.r.decode = retired
+        self.assertEqual(self.recv(original)[1]["receipts"][0], repeat)
+        self.assertEqual(self.recv(doc("new-id"))[1]["receipts"][0]["code"], "unsupported_schema")
+        self.r.decode = None
+        self.r.assignments = frozenset()
+        self.assertEqual(self.recv(original)[1]["receipts"][0]["code"], "ASSIGNMENT_MISSING")
+        self.assertEqual(self.recv(original, auth="Bearer "+OTHER)[0],403)
+        self.assertEqual(len(self.db.rows()),1)
+
     def test_concurrent_replay(self):
         with concurrent.futures.ThreadPoolExecutor(4) as t:
             results=list(t.map(lambda _:self.recv(doc())[1]["receipts"][0],range(12)))
@@ -91,6 +112,59 @@ class ReceiverCase(unittest.TestCase):
         self.assertEqual(ComposeWorker(other,self.compose).reconcile(),[])
         self.assertEqual(other.rows()[0]["stage"],"uncertain")
         self.assertEqual(self.compose.posts,0)
+
+    def test_expired_lookup_claim_can_repeat_and_fences_old_worker(self):
+        ticks = [NOW]
+        inbox = Inbox(self.db.path, now=lambda: ticks[0], lease_ms=1000)
+        receipt, = self.recv(doc())[1]["receipts"]
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            candidates = list(pool.map(lambda _: inbox.claim(), range(8)))
+        old, = [row for row in candidates if row is not None]
+        ticks[0] += 1000
+        restart = Inbox(self.db.path, now=lambda: ticks[0], lease_ms=1000)
+        self.assertFalse(inbox.begin_post(receipt["receiptId"], old["attempt_token"]))
+        new = restart.claim()
+        self.assertEqual(new["receipt_id"], old["receipt_id"])
+        self.assertNotEqual(new["attempt_token"], old["attempt_token"])
+        self.assertFalse(inbox.advance(old["receipt_id"], "posting", "pending",
+                                        attempt_token=old["attempt_token"]))
+        ticks[0] += 1000
+        self.assertEqual(ComposeWorker(restart, self.compose).tick(), "confirmed")
+        self.assertEqual(self.compose.posts, 1)
+
+    def test_crash_after_begin_leaves_uncertain_without_blocking_others(self):
+        ticks = [NOW]
+        inbox = Inbox(self.db.path, now=lambda: ticks[0], lease_ms=1000)
+        d = doc("first")
+        receipt, = self.recv(d)[1]["receipts"]
+        abandoned = inbox.claim()
+        self.assertTrue(inbox.begin_post(receipt["receiptId"], abandoned["attempt_token"]))
+        self.assertFalse(inbox.begin_post(receipt["receiptId"], abandoned["attempt_token"]))
+        self.recv(doc("other", device="cam-b"))
+        ticks[0] += 1000
+        restart = Inbox(self.db.path, now=lambda: ticks[0], lease_ms=1000)
+        worker = ComposeWorker(restart, self.compose)
+        self.assertEqual(worker.tick(),"confirmed")
+        self.assertEqual(worker.reconcile(), [])
+        stages = {row["message_id"]:row["stage"] for row in restart.rows()}
+        self.assertEqual(stages, {"first":"uncertain", "other":"confirmed"})
+        self.assertEqual(self.compose.posts,1)
+        # Represents a previously executed POST whose result becomes visible late.
+        self.compose.create(delivery_key(d), d, NOW)
+        self.assertEqual(worker.reconcile(),[receipt["receiptId"]])
+        self.assertEqual(worker.reconcile(),[])
+        self.assertEqual(self.compose.posts,2)
+
+    def test_legacy_posting_is_not_replayed(self):
+        self.recv(doc("legacy"), doc("unrelated", device="cam-b"))
+        with self.db.transaction() as db:
+            db.execute("UPDATE inbox SET stage='posting' WHERE message_id='legacy'")
+            db.execute("DROP TABLE inbox_post_attempt")
+        restart = Inbox(self.db.path)
+        self.assertEqual(ComposeWorker(restart,self.compose).tick(),"confirmed")
+        self.assertEqual({row["message_id"]:row["stage"] for row in restart.rows()},
+                         {"legacy":"uncertain","unrelated":"confirmed"})
+        self.assertEqual(self.compose.posts,1)
 
     def test_uncertain_before_and_after_without_repost(self):
         a,b=self.recv(doc("before"),doc("after",revision=2))[1]["receipts"]

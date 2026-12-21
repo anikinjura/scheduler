@@ -9,6 +9,7 @@ import sqlite3
 import stat
 from time import time_ns
 from uuid import uuid4
+from ....utils.delivery.pause import check_pause, save_pause
 
 from ..kpi_contract import CODE, canonical_bytes, canonical_profile_bytes, make_message
 
@@ -352,12 +353,17 @@ class KPIStore:
                        (*entity, fact.observed_at, rev+1))
             return RecordResult("recorded", rev+1, str(mid))
 
+    def defer_delivery(self, until_ms):
+        with self._write() as db:
+            save_pause(db,(self._stream,),until_ms)
+
     def claim(self, now_ms, limit, lease_ms, max_bytes=1024*1024):
         _integer(now_ms)
         _integer(limit, 1, 1000)
         _integer(lease_ms, 1, _MAX_INT-now_ms)
         _integer(max_bytes, 1)
         with self._write() as db:
+            check_pause(db,(self._stream,),now_ms)
             scope, params = self._scope(db)
             db.execute("""UPDATE outbox SET state='pending', lease_token=NULL, lease_until_ms=NULL
                           WHERE state='leased' AND lease_until_ms<=?""" + scope, (now_ms, *params))

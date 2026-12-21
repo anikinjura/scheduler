@@ -1,0 +1,1 @@
+Honor valid Retry-After or fallback delay, and pause on authorization failure. Commit hold before item settlements; future claims in the same local stream scope skip leasing while held. Older responses cannot shorten holds. Parallel requests already in flight cannot be recalled. No endpoint URLs, credentials or separate database are persisted.

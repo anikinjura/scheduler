@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from typing import Callable
 
+from .pause import DeliveryPaused
+
 
 @dataclass(frozen=True)
 class Response:
@@ -85,8 +87,11 @@ class Sender:
         if now < self.pause_until_ms:
             return {"paused": True, "claimed": 0}
         p = self.policy
-        rows = self.store.claim(now, p.limit, p.lease_ms,
-                                max_bytes=p.batch_bytes - len(b'{"messages":[]}') - (p.limit - 1))
+        try:
+            rows = self.store.claim(now, p.limit, p.lease_ms,
+                                    max_bytes=p.batch_bytes - len(b'{"messages":[]}') - (p.limit - 1))
+        except DeliveryPaused:
+            return {"paused": True, "claimed": 0}
         stats["claimed"] = len(rows)
         if not rows:
             return dict(stats)
@@ -108,7 +113,7 @@ class Sender:
             self.pause_until_ms = now + minimum_ms
         elif response.status == 429:
             batch_error = "rate_limited"
-            minimum_ms = _delay_from_header(response.retry_after, now)
+            minimum_ms = _delay_from_header(response.retry_after, now) or p.retry_base_ms
             # Retry-After is a server-provided minimum, separate from the local backoff cap.
             self.pause_until_ms = now + minimum_ms
         elif 500 <= response.status <= 599:
@@ -147,6 +152,8 @@ class Sender:
                 receipts.clear()
         if batch_error:
             stats["batch_error_" + batch_error] += 1
+        if minimum_ms and hasattr(self.store, "defer_delivery"):
+            self.store.defer_delivery(self.pause_until_ms)
         for row in rows:
             message_id = row["message_id"]
             item = receipts.get(message_id, {})

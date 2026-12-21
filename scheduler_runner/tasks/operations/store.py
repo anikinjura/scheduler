@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sqlite3
 from uuid import uuid4
+from ...utils.delivery.pause import check_pause, save_pause
 
 from . import contract as c
 from ...utils.delivery.ack_marks import remember_ack
@@ -175,11 +176,16 @@ class OperationsStore:
         db.execute("""INSERT INTO outbox(stream,device,message_id,payload,revision,queued,retry)
                       VALUES(?,?,?,?,?,?,?)""",(*self.scope,mid,encoded,revision,now_ms,now_ms))
 
+    def defer_delivery(self, until_ms):
+        with self._write() as db:
+            save_pause(db,self.scope,until_ms)
+
     def claim(self, now_ms, limit, lease_ms, max_bytes=65536):
         result = []
         if not (type(limit) is int and 1 <= limit <= 1000 and lease_ms > 0 and max_bytes > 0):
             raise ValueError("invalid lease")
         with self._write() as db:
+            check_pause(db,self.scope,now_ms)
             db.execute("""UPDATE outbox SET state='pending',token=NULL,expires=NULL
                           WHERE stream=? AND device=? AND state='leased' AND expires<=?""",(*self.scope,now_ms))
             rows = db.execute("""SELECT message_id,payload,attempts FROM outbox WHERE stream=? AND device=?

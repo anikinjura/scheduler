@@ -2,6 +2,7 @@
 import logging
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import ModuleType, SimpleNamespace
@@ -13,6 +14,16 @@ from run_lab import prepare_config
 
 class ShutdownSafety(unittest.TestCase):
     def test_test_mode_never_invokes_os_and_copy_reports_failure(self):
+        path = Path(__file__).resolve()
+        result = subprocess.run(
+            [sys.executable, str(path), "--exercise-shutdown"],
+            cwd=path.parents[2], capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def exercise_shutdown(self):
+        # A fresh interpreter is essential: prepare_config changes env, not
+        # cached config modules or package attributes in a shared test runner.
         for restore in (patch.dict(os.environ, {}), patch.object(tempfile, "tempdir", tempfile.tempdir),
                         patch.object(sys, "dont_write_bytecode", sys.dont_write_bytecode)):
             restore.start()
@@ -71,4 +82,8 @@ class ShutdownSafety(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--exercise-shutdown"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        suite = unittest.TestSuite([ShutdownSafety("exercise_shutdown")])
+        raise SystemExit(0 if unittest.TextTestRunner().run(suite).wasSuccessful() else 1)
     unittest.main()

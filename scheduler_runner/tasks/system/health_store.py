@@ -3,6 +3,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 import sqlite3
 from uuid import uuid4
+from ...utils.delivery.pause import check_pause, save_pause
 
 from . import health_contract as c
 from ...utils.delivery.ack_marks import remember_ack
@@ -148,9 +149,14 @@ class HealthStore:
                        (observed,signal,body,revision,observed if publish else latest["published"]))
             return "recorded" if publish else "unchanged"
 
+    def defer_delivery(self, until_ms):
+        with self._write() as db:
+            save_pause(db,(c.STREAM,),until_ms)
+
     def claim(self, now_ms, limit, lease_ms, max_bytes=65536):
         result=[]
         with self._write() as db:
+            check_pause(db,(c.STREAM,),now_ms)
             db.execute("""UPDATE outbox SET state='pending',token=NULL,expires=NULL
                           WHERE state='leased' AND expires<=?""",(now_ms,))
             rows=db.execute("""SELECT message_id,payload,attempts FROM outbox

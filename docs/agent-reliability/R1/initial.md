@@ -1,0 +1,3 @@
+- [ ] Inspect Sender and every SQLite sender adapter at pinned base.
+- [ ] Atomic monotone holds and isolation.
+- [ ] Test restart, timing, competing sender and unchanged retry/ACK.

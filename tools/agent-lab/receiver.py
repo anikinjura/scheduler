@@ -13,6 +13,7 @@ from pipeline_contract import IDENT, canonical, millis, validate_message
 
 MAX_BODY=65536
 MAX_ITEMS=32
+DEFAULT_POST_LEASE_MS = 60_000
 SCHEMA="""
 CREATE TABLE IF NOT EXISTS inbox (
  agent TEXT NOT NULL, message_id TEXT NOT NULL, canonical TEXT NOT NULL,
@@ -22,6 +23,12 @@ CREATE TABLE IF NOT EXISTS inbox (
  PRIMARY KEY (agent,message_id)
 );
 CREATE INDEX IF NOT EXISTS inbox_pending ON inbox(stage,received_ms,receipt_id);
+CREATE TABLE IF NOT EXISTS inbox_post_attempt (
+ receipt_id TEXT PRIMARY KEY NOT NULL,
+ token TEXT NOT NULL UNIQUE,
+ deadline_ms INTEGER NOT NULL,
+ post_started INTEGER NOT NULL DEFAULT 0 CHECK(post_started IN (0,1))
+);
 """
 
 def clock():
@@ -42,8 +49,10 @@ def strict_json(data):
                       parse_constant=bad_constant)
 
 class Inbox:
-    def __init__(self,path):
-        self.path=path
+    def __init__(self, path, *, now=clock, lease_ms=DEFAULT_POST_LEASE_MS):
+        if type(lease_ms) is not int or lease_ms <= 0:
+            raise ValueError("positive post lease required")
+        self.path, self.now, self.lease_ms = path, now, lease_ms
         with sqlite3.connect(path) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=FULL")
@@ -64,7 +73,7 @@ class Inbox:
         finally:
             db.close()
 
-    def insert(self,agent,doc,now):
+    def insert(self,agent,doc,now,*,reject_new=None):
         message_id=doc["messageId"]
         body=canonical(doc)
         with self.transaction() as db:
@@ -74,6 +83,9 @@ class Inbox:
                 if old["canonical"] != body:
                     return {"messageId":message_id,"status":"conflict","code":"ID_PAYLOAD_CONFLICT"}
                 return {"messageId":message_id,"status":"duplicate","receiptId":old["receipt_id"]}
+            reason = reject_new(doc, now) if reject_new is not None else None
+            if reason:
+                return {"messageId":message_id,"status":"rejected","code":reason}
             receipt=uuid.uuid4().hex
             db.execute("INSERT INTO inbox VALUES (?,?,?,?,?,'pending',NULL,NULL)",
                        (agent,message_id,body,receipt,now))
@@ -83,28 +95,75 @@ class Inbox:
         with self.transaction() as db:
             return [dict(row) for row in db.execute("SELECT * FROM inbox ORDER BY received_ms,receipt_id")]
 
+    @staticmethod
+    def _expire(db, now):
+        # A legacy posting has no evidence it was interrupted before POST.
+        db.execute("""UPDATE inbox SET stage='uncertain',note='POST_LEASE_EXPIRED'
+                      WHERE stage='posting' AND NOT EXISTS (
+                          SELECT 1 FROM inbox_post_attempt AS a
+                          WHERE a.receipt_id=inbox.receipt_id AND a.deadline_ms>?
+                      ) AND NOT EXISTS (
+                          SELECT 1 FROM inbox_post_attempt AS a
+                          WHERE a.receipt_id=inbox.receipt_id AND a.post_started=0
+                      )""", (now,))
+        db.execute("""UPDATE inbox SET stage='pending',note='READ_LEASE_EXPIRED'
+                      WHERE stage='posting' AND receipt_id IN (
+                          SELECT receipt_id FROM inbox_post_attempt
+                          WHERE deadline_ms<=? AND post_started=0
+                      )""", (now,))
+        db.execute("DELETE FROM inbox_post_attempt WHERE deadline_ms<=?", (now,))
+
+    def expire(self):
+        with self.transaction() as db:
+            self._expire(db, self.now())
+
     def claim(self):
         with self.transaction() as db:
-            # One in-flight POST across processes even after a crash. An operator may
-            # clear this only after stopping writers, or a readback may prove delivery.
+            now = self.now()
+            self._expire(db, now)
             if db.execute("SELECT 1 FROM inbox WHERE stage='posting' LIMIT 1").fetchone():
                 return None
-            row=db.execute("SELECT * FROM inbox WHERE stage='pending' ORDER BY received_ms,receipt_id LIMIT 1").fetchone()
-            if not row:
+            row = db.execute("""SELECT * FROM inbox WHERE stage='pending'
+                               ORDER BY received_ms,receipt_id LIMIT 1""").fetchone()
+            if row is None:
                 return None
+            token = uuid.uuid4().hex
             db.execute("UPDATE inbox SET stage='posting' WHERE receipt_id=?", (row["receipt_id"],))
-            return dict(row)
+            db.execute("INSERT INTO inbox_post_attempt VALUES (?,?,?,0)",
+                       (row["receipt_id"], token, now + self.lease_ms))
+            return dict(row, stage="posting", attempt_token=token)
 
-    def advance(self,receipt,old_stage,new_stage,record_id=None,note=None):
+    def begin_post(self, receipt, token):
+        """Mark that an external write may occur before crossing the boundary."""
         with self.transaction() as db:
             return db.execute(
+                """UPDATE inbox_post_attempt SET post_started=1
+                   WHERE receipt_id=? AND token=? AND deadline_ms>? AND post_started=0
+                   AND EXISTS (SELECT 1 FROM inbox WHERE receipt_id=? AND stage='posting')""",
+                (receipt, token, self.now(), receipt),
+            ).rowcount == 1
+
+    def advance(self,receipt,old_stage,new_stage,record_id=None,note=None,*,attempt_token=None):
+        with self.transaction() as db:
+            if old_stage == "posting":
+                if attempt_token is None or not db.execute(
+                    "SELECT 1 FROM inbox_post_attempt WHERE receipt_id=? AND token=? AND deadline_ms>?",
+                    (receipt, attempt_token, self.now()),
+                ).fetchone():
+                    return False
+            changed = db.execute(
                 "UPDATE inbox SET stage=?, record_id=coalesce(?,record_id),note=? WHERE receipt_id=? AND stage=?",
-                (new_stage,record_id,note,receipt,old_stage)).rowcount==1
+                (new_stage,record_id,note,receipt,old_stage)).rowcount == 1
+            if changed and old_stage == "posting":
+                db.execute("DELETE FROM inbox_post_attempt WHERE receipt_id=?", (receipt,))
+            return changed
 
     def stop_recover(self):
         """Operator only: call after proving every writer is stopped."""
         with self.transaction() as db:
-            return db.execute("UPDATE inbox SET stage='uncertain',note='WRITER_STOPPED' WHERE stage='posting'").rowcount
+            count = db.execute("UPDATE inbox SET stage='uncertain',note='WRITER_STOPPED' WHERE stage='posting'").rowcount
+            db.execute("DELETE FROM inbox_post_attempt")
+            return count
 
 class Receiver:
     def __init__(self, inbox, credentials, agents, assignments, now=clock,
@@ -152,32 +211,50 @@ class Receiver:
         receipts=[]
         now=self.now()
         for doc,mid in zip(messages,ids):
-            reason=None
+            scope_reason = self._scope_reason(doc, agent, site)
             try:
-                if self.decode is None:
-                    validate_message(doc)
-                    observed = millis(doc["observedAt"])
+                if scope_reason:
+                    # Preserve contract-error precedence, but never consult the
+                    # receipt index before current permission is established.
+                    _, invalid = self._observation(doc)
+                    receipt = {"messageId":mid,"status":"rejected","code":invalid or scope_reason}
                 else:
-                    observed = self.decode(doc)
-            except ValueError as exc:
-                reason = "unsupported_schema" if self.decode and str(exc) == "unsupported_schema" else "INVALID_CONTRACT"
-            if reason is None:
-                if doc["agentCode"]!=agent:
-                    reason="AGENT_MISMATCH"
-                elif doc["pickupPointCode"]!=site:
-                    reason="SITE_MISMATCH"
-                elif tuple(doc[k] for k in ("agentCode","pickupPointCode","deviceCode","metricCode","source")) not in self.assignments:
-                    reason="ASSIGNMENT_MISSING"
-                elif not now-self.max_age_ms <= observed <= now+self.future_ms:
-                    reason="OBSERVATION_TIME"
-            if reason:
-                receipts.append({"messageId":mid,"status":"rejected","code":reason})
-            else:
-                try:
-                    receipts.append(self.inbox.insert(agent,doc,now))
-                except sqlite3.Error:
-                    receipts.append({"messageId":mid,"status":"retry","code":"INBOX_UNAVAILABLE"})
+                    receipt = self.inbox.insert(agent, doc, now, reject_new=self._reject_new)
+            except sqlite3.Error:
+                receipt = {"messageId":mid,"status":"retry","code":"INBOX_UNAVAILABLE"}
+            except (ValueError, RecursionError):
+                receipt = {"messageId":mid,"status":"rejected","code":"INVALID_CONTRACT"}
+            receipts.append(receipt)
         return 200,{"receipts":receipts}
+
+    def _scope_reason(self, doc, agent, site):
+        keys = ("agentCode", "pickupPointCode", "deviceCode", "metricCode", "source")
+        scope = tuple(doc.get(k) for k in keys)
+        if scope[0] != agent:
+            return "AGENT_MISMATCH"
+        if scope[1] != site:
+            return "SITE_MISMATCH"
+        if not all(type(v) is str for v in scope) or scope not in self.assignments:
+            return "ASSIGNMENT_MISSING"
+        return None
+
+    def _observation(self, doc):
+        try:
+            if self.decode is not None:
+                return self.decode(doc), None
+            validate_message(doc)
+            return millis(doc["observedAt"]), None
+        except ValueError as exc:
+            code = "unsupported_schema" if self.decode and str(exc) == "unsupported_schema" else "INVALID_CONTRACT"
+            return None, code
+
+    def _reject_new(self, doc, now):
+        observed, invalid = self._observation(doc)
+        if invalid:
+            return invalid
+        if not now - self.max_age_ms <= observed <= now + self.future_ms:
+            return "OBSERVATION_TIME"
+        return None
 
 def serve(receiver, *, tls_context, host="127.0.0.1", port=0, route="/ingest"):
     """Return a server for the caller to run; requires private loopback TLS."""

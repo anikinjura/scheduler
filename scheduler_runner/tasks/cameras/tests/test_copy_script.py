@@ -90,8 +90,13 @@ def test_main_multi_input_dirs(monkeypatch):
         cleanup_dir(root)
 
 
+@pytest.mark.parametrize("mode", ["test", "production"])
 @pytest.mark.parametrize("raise_telemetry", [False, True])
-def test_legacy_copy_callback_preserves_exit_notify_shutdown(raise_telemetry, monkeypatch, tmp_path):
+def test_legacy_copy_callback_preserves_exit_notify_shutdown(raise_telemetry, mode, monkeypatch, tmp_path):
+    from config import base_config
+
+    monkeypatch.setattr(base_config, "ENV_MODE", mode)
+    shutdown = ["shutdown"] if mode == "production" else []
     source, dest = tmp_path / "source", tmp_path / "destination"
     source.mkdir()
     dest.mkdir()
@@ -101,7 +106,8 @@ def test_legacy_copy_callback_preserves_exit_notify_shutdown(raise_telemetry, mo
     monkeypatch.setattr(CopyScript, "SCRIPT_CONFIG", cfg)
     monkeypatch.setattr(CopyScript, "configure_logger", lambda **kw: logging.Logger("copy-legacy-test"))
     monkeypatch.setattr(CopyScript, "send_failure_notification", lambda *_: effects.append("notify"))
-    monkeypatch.setattr(CopyScript, "shutdown_computer", lambda *_: effects.append("shutdown"))
+    monkeypatch.setattr(CopyScript.SystemUtils, "shutdown_computer",
+                        lambda **_: effects.append("shutdown") or True)
 
     def collect(run_id, attempt):
         from uuid import UUID
@@ -110,14 +116,14 @@ def test_legacy_copy_callback_preserves_exit_notify_shutdown(raise_telemetry, mo
         if raise_telemetry:
             raise OSError("telemetry unavailable")
 
-    CopyScript.main(["--source_dir", str(source), "--dest_dir", str(dest), "--shutdown", "1"],
+    CopyScript.main(["--source_dir", str(source), "--dest_dir", str(dest), "--shutdown", "1", "--no-shutdown-delay"],
                     result_callback=collect)
     assert (dest / "keep.txt").read_text() == "fixture"
-    assert effects == ["copied", "shutdown"]
+    assert effects == ["copied", *shutdown]
 
     effects.clear()
     with pytest.raises(SystemExit) as exc:
-        CopyScript.main(["--source_dir", str(source / "absent"), "--dest_dir", str(dest), "--shutdown", "1"],
+        CopyScript.main(["--source_dir", str(source / "absent"), "--dest_dir", str(dest), "--shutdown", "1", "--no-shutdown-delay"],
                         result_callback=collect)
     assert exc.value.code == 1
-    assert effects == ["source_unavailable", "notify", "shutdown"]
+    assert effects == ["source_unavailable", "notify", *shutdown]

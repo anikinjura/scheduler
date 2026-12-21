@@ -13,43 +13,47 @@ class ComposeWorker:
         row=self.inbox.claim()
         if row is None:
             return None
-        receipt=row["receipt_id"]
+        receipt, token = row["receipt_id"], row["attempt_token"]
         doc=json.loads(row["canonical"])
         key=delivery_key(doc)
         try:
             # Only a lookup at this phase: safe to retry if the call fails.
             existing=self.compose.lookup(key)
         except Exception:
-            self.inbox.advance(receipt,"posting","pending",note="READ_UNAVAILABLE")
-            return "pending"
+            changed = self.inbox.advance(receipt,"posting","pending",note="READ_UNAVAILABLE",attempt_token=token)
+            return "pending" if changed else None
         try:
             if existing is None:
+                if not self.inbox.begin_post(receipt, token):
+                    return None
                 self.compose.create(key,doc,row["received_ms"])
-            return self._confirm(row,doc,key,"posting")
+                existing = self.compose.lookup(key)
+            return "confirmed" if self._confirm(row, doc, existing, token) else None
         except Exception:
-            self.inbox.advance(receipt,"posting","uncertain",note="POST_OR_READBACK_UNCERTAIN")
-            return "uncertain"
+            changed = self.inbox.advance(receipt,"posting","uncertain",note="POST_OR_READBACK_UNCERTAIN",attempt_token=token)
+            return "uncertain" if changed else None
 
-    def _confirm(self,row,doc,key,stage):
-        found=self.compose.lookup(key)
+    def _confirm(self, row, doc, found, token=None):
         if found is None:
             raise Ambiguous("delivery not proven")
         record_id,received=found
         if not record_id or received!=doc:
             raise Ambiguous("delivery key exists with unexpected payload")
-        self.inbox.advance(row["receipt_id"],stage,"confirmed",str(record_id))
-        return "confirmed"
+        return self.inbox.advance(row["receipt_id"],row["stage"],"confirmed",
+                                  str(record_id),attempt_token=token)
 
     def reconcile(self):
         """Reconcile uncertainty by read only; never issue a second POST."""
+        self.inbox.expire()
         found=[]
         for row in self.inbox.rows():
-            if row["stage"] not in ("uncertain","posting"):
+            if row["stage"] != "uncertain":
                 continue
             doc=json.loads(row["canonical"])
             try:
-                self._confirm(row,doc,delivery_key(doc),row["stage"])
-                found.append(row["receipt_id"])
+                existing = self.compose.lookup(delivery_key(doc))
+                if self._confirm(row, doc, existing):
+                    found.append(row["receipt_id"])
             except Exception:
                 pass
         return found
