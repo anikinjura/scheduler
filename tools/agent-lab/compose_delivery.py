@@ -21,8 +21,10 @@ class ComposeWorker:
         doc=json.loads(row["canonical"])
         key=delivery_key(doc)
         try:
-            # Only a lookup at this phase: safe to retry if the call fails.
+            # Both operations are read-only and can fail before any POST.
             existing=self.compose.lookup(key)
+            if existing is None:
+                prepared = self.compose.prepare_create(key,doc,row["received_ms"])
         except ReadbackMismatch:
             return self._uncertain(receipt, token, "READBACK_MISMATCH")
         except OSError:
@@ -34,7 +36,7 @@ class ComposeWorker:
             if existing is None:
                 if not self.inbox.begin_post(receipt, token):
                     return None
-                self.compose.create(key,doc,row["received_ms"])
+                self.compose.post_prepared(prepared)
                 existing = self.compose.lookup(key)
             return "confirmed" if self._confirm(row, doc, existing, token) else None
         except Exception:

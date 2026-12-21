@@ -21,7 +21,14 @@ class MockCompose:
             raise ConnectionError
         return deepcopy(self.rows.get(key))
 
+    def prepare_create(self,key,doc,received_ms):
+        return key,deepcopy(doc),received_ms
+
     def create(self,key,doc,received_ms):
+        self.post_prepared(self.prepare_create(key,doc,received_ms))
+
+    def post_prepared(self, prepared):
+        key,doc,received_ms = prepared
         self.posts+=1
         if self.fail=="before":
             raise TimeoutError

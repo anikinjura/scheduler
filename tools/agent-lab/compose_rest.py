@@ -196,7 +196,8 @@ class ComposeREST:
             raise ReadbackMismatch("tenant scope changed")
         return {"tenant":tenant,"pickupPoint":pp,"sourceAgent":ag,"device":dev,"metricType":metric}
 
-    def create(self,key,wire,received_ms):
+    def prepare_create(self,key,wire,received_ms):
+        """Resolve links and prepare the POST path and body without writing."""
         doc = self._normalize(key, wire)
         fields={**self._expected_links(doc),
                 "edgeDeliveryKey":key,"edgePayload":canonical(wire),"quality":doc["quality"],"reason":doc["reason"],
@@ -212,7 +213,15 @@ class ComposeREST:
             fields["edgeReceivedMS"]=str(received_ms)
         if doc["value"] is not None:
             fields["valueBoolean"]="1" if doc["value"] else "0"
-        self._request("POST",self._path("telemetry"),body={"values":[{"name":k,"value":v} for k,v in fields.items()]})
+        return self._path("telemetry"), {"values":[{"name":k,"value":v} for k,v in fields.items()]}
+
+    def post_prepared(self, prepared):
+        """Issue the single prepared POST; no directory reads here."""
+        path,body = prepared
+        self._request("POST",path,body=body)
+
+    def create(self,key,wire,received_ms):
+        self.post_prepared(self.prepare_create(key,wire,received_ms))
 
     def _verify_site(self, doc, agent, point_id, tenant):
         home_id = numeric(agent.get("pickupPoint"))
