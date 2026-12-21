@@ -1,5 +1,6 @@
 """Single-writer reconciliation and explicit downstream validation."""
 import json
+from http.client import IncompleteRead
 from compose_rest import ReadbackMismatch
 from receiver import delivery_key
 
@@ -27,7 +28,8 @@ class ComposeWorker:
                 prepared = self.compose.prepare_create(key,doc,row["received_ms"])
         except ReadbackMismatch:
             return self._uncertain(receipt, token, "READBACK_MISMATCH")
-        except OSError:
+        except (OSError, IncompleteRead):
+            # A response body truncated on read is a transport failure, not a conflict.
             changed = self.inbox.defer_lookup(receipt, token, self.lookup_retry_ms)
             return "pending" if changed else None
         except Exception:
