@@ -12,7 +12,7 @@ from uuid import uuid4
 import delivery  # initialize standalone lab source path
 from receiver import MAX_ITEMS, serve, strict_json
 from scheduler_runner.tasks.reports.kpi_contract import CODE, canonical_bytes, load_profile
-from scheduler_runner.tasks.reports.kpi_send import read_lab_token
+from scheduler_runner.agent.credentials import read_lab_token
 from scheduler_runner.tasks.reports.storage.kpi_sqlite_store import KPIStore
 
 

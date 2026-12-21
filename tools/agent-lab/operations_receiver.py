@@ -16,7 +16,7 @@ from scheduler_runner.tasks.operations import cloud, opening, contract as c, run
 from scheduler_runner.tasks.operations.copy_result import COPY
 from scheduler_runner.tasks.operations.cleanup_result import CLEANUP
 from scheduler_runner.tasks.operations.update_result import UPDATE
-from scheduler_runner.tasks.system.health_store import local_path
+from scheduler_runner.agent.paths import local_path
 
 APP = 0x50564F49
 STREAMS = {stream.name: stream for stream in (cloud.CLOUD, opening.OPENING, COPY, CLEANUP, UPDATE)}

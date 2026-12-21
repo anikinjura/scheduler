@@ -9,7 +9,10 @@ import sqlite3
 import stat
 from time import time_ns
 from uuid import uuid4
-from ....utils.delivery.pause import check_pause, save_pause
+from ....agent.storage import outbox as queue
+from ....utils.delivery.pause import save_pause
+
+from scheduler_runner.agent.identity import Installation
 
 from ..kpi_contract import CODE, canonical_bytes, canonical_profile_bytes, make_message
 
@@ -174,13 +177,14 @@ class KPIStore:
     _stream = _KPI
 
     def __init__(self, db_path, *, state_root, mode, agent_code, profile=None,
-                 busy_timeout_ms=1000, queue_limit=10_000):
+                 busy_timeout_ms=1000, queue_limit=10_000, home_point=None):
         if type(mode) is not str or mode not in _APPLICATION or not isinstance(agent_code, str) or not CODE.fullmatch(agent_code):
             raise StoreError("invalid_storage_binding")
         _integer(busy_timeout_ms, 1, 10_000)
         _integer(queue_limit, 1)
         self._profile_map = None if profile is None else canonical_profile_bytes(profile)
         self._profile = profile
+        self.installation = Installation(mode, agent_code, home_point) if home_point is not None else None
         self.mode, self.agent_code = mode, agent_code
         self._application = _APPLICATION[mode]
         self.queue_limit, self.busy_timeout_ms = queue_limit, busy_timeout_ms
@@ -252,6 +256,10 @@ class KPIStore:
                 for statement in _DDL:
                     db.execute(statement)
                 db.execute("INSERT INTO binding VALUES (1,?,?)", (self.mode, self.agent_code))
+                if self.installation is not None:
+                    db.execute("CREATE TABLE installation_home(id INTEGER PRIMARY KEY CHECK(id=1), point TEXT NOT NULL)")
+                    db.execute("INSERT INTO installation_home VALUES (1,?)",(self.installation.home_point,))
+
                 db.execute(f"PRAGMA application_id={self._application}")
                 db.execute(f"PRAGMA user_version={_SCHEMA_VERSION}")
                 db.commit()
@@ -267,7 +275,18 @@ class KPIStore:
         row = db.execute("SELECT mode,agent_code FROM binding WHERE id=1").fetchone()
         if row is None or tuple(row) != (self.mode, self.agent_code):
             raise StoreError("sqlite_binding_mismatch")
+        if self.installation is not None and self._home(db) != self.installation.home_point:
+            raise StoreError("installation_home_missing_or_mismatch")
         return version
+
+    @staticmethod
+    def _home(db):
+        if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='installation_home' AND type='table'").fetchone():
+            return None
+        rows=db.execute("SELECT id,point FROM installation_home LIMIT 2").fetchall()
+        if len(rows)!=1 or rows[0][0]!=1 or not CODE.fullmatch(rows[0][1]):
+            raise StoreError("invalid_installation_home")
+        return rows[0][1]
 
     def _scope(self, db):
         return (" AND stream=?", (self._stream,)) if self._verify(db) >= 2 else ("", ())
@@ -321,6 +340,9 @@ class KPIStore:
         entity = (fact.pickup_point_code, fact.report_date)
         values = (fact.issued_packages, fact.direct_flow, fact.return_flow)
         with self._write() as db:
+            home=self._home(db)
+            if home is not None and fact.pickup_point_code != home:
+                raise StoreError("kpi_subject_not_installation_home")
             self._bind_profile(db, insert=True)
             row = db.execute("""SELECT l.observed_at, l.revision, f.issued, f.direct, f.returned
                 FROM latest l JOIN facts f USING(pvz,day,revision) WHERE l.pvz=? AND l.day=?""", entity).fetchone()
@@ -363,25 +385,9 @@ class KPIStore:
         _integer(lease_ms, 1, _MAX_INT-now_ms)
         _integer(max_bytes, 1)
         with self._write() as db:
-            check_pause(db,(self._stream,),now_ms)
-            scope, params = self._scope(db)
-            db.execute("""UPDATE outbox SET state='pending', lease_token=NULL, lease_until_ms=NULL
-                          WHERE state='leased' AND lease_until_ms<=?""" + scope, (now_ms, *params))
-            rows = db.execute("""SELECT message_id,payload,attempts FROM outbox WHERE state='pending'
-                 AND retry_at_ms<=?""" + scope + " ORDER BY retry_at_ms,queued_at_ms,message_id LIMIT ?",
-                              (now_ms, *params, limit)).fetchall()
-            batch = []
-            for mid, payload, attempts in rows:
-                if len(payload) > max_bytes:
-                    break
-                max_bytes -= len(payload)
-                token = uuid4().hex
-                db.execute("""UPDATE outbox SET state='leased', attempts=attempts+1,
-                              lease_token=?, lease_until_ms=? WHERE message_id=?""" + scope,
-                           (token, now_ms+lease_ms, mid, *params))
-                batch.append(dict(message_id=mid, payload_json=payload.decode("utf-8"),
-                                  lease_token=token, attempts=attempts+1))
-            return batch
+            _, values = self._scope(db)
+            layout = queue.Layout.KPI_STREAM if values else queue.Layout.KPI_LEGACY
+            return queue.claim(db,layout,values,now_ms,limit,lease_ms,max_bytes,pause_scope=(self._stream,))
 
     def settle(self, message_id, lease_token, outcome, now_ms, *,
                receipt_id=None, retry_at_ms=None, error_code=None):
@@ -403,13 +409,10 @@ class KPIStore:
             if outcome != "pending":
                 raise StoreError("unexpected_retry_time")
         with self._write() as db:
-            scope, params = self._scope(db)
-            return db.execute("""UPDATE outbox SET state=?, lease_token=NULL, lease_until_ms=NULL,
-                receipt_id=?, acked_at_ms=?, retry_at_ms=?, last_error_code=?
-                WHERE message_id=? AND state='leased' AND lease_token=? AND lease_until_ms>?""" + scope,
-                        (outcome, receipt_id, now_ms if outcome=="acked" else None,
-                         now_ms if retry_at_ms is None else retry_at_ms, error_code,
-                         message_id, lease_token, now_ms, *params)).rowcount == 1
+            _, values = self._scope(db)
+            layout = queue.Layout.KPI_STREAM if values else queue.Layout.KPI_LEGACY
+            return queue.settle(db,layout,values,message_id,lease_token,outcome,now_ms,
+                                receipt_id=receipt_id,retry_at_ms=retry_at_ms,error_code=error_code)
 
 
 def _check_integrity(db):

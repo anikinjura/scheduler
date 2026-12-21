@@ -14,7 +14,8 @@ import time
 from zoneinfo import ZoneInfo
 
 from . import health_contract as c
-from .health_store import HealthStore, local_path
+from .health_store import HealthStore
+from scheduler_runner.agent.paths import local_path
 from ...utils.delivery.https_transport import LoopbackTransport
 from ...utils.delivery.sender import Sender
 

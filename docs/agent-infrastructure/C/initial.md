@@ -1,0 +1,4 @@
+- [ ] Inspect existing receiver, legacy KPI and duplicated path/credential helpers.
+- [ ] Neutral primitives and default-deny explicit grants.
+- [ ] Bind local KPI write scope without silently blessing existing queues.
+- [ ] Verify ordinary authorized/denied/duplicate paths and legacy regressions.

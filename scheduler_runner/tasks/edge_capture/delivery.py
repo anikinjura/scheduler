@@ -7,7 +7,7 @@ import time
 from .contract import load_profile
 from .ingress import Scope
 from .outgoing import SummaryStore
-from ..reports.kpi_send import read_lab_token
+from scheduler_runner.agent.credentials import read_lab_token
 from ...utils.delivery.https_transport import LoopbackTransport, validate_url
 from ...utils.delivery.sender import Sender
 

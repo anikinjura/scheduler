@@ -112,7 +112,7 @@ runpy.run_module(sys.argv[0], run_name="__main__")
 
     def test_production_no_fixture_and_stub_dispatch(self):
         from scheduler_runner.tasks.reports import reports_processor
-        self.ini.write_text("[DEFAULT]\nPVZ_ID=ПВЗ_01\nENV_MODE=production\n",encoding="utf-8")
+        self.ini.write_text("[DEFAULT]\nPVZ_ID=ПВЗ_01\nENV_MODE=production\nAGENT_CODE=LAB-agent\n",encoding="utf-8")
         parser = reports_processor._argument_parser()
         with patch.dict(os.environ, {"PVZ_CONFIG_PATH":str(self.ini)}), redirect_stdout(io.StringIO()), \
              patch.object(kpi_local,"_production_collect",return_value=json.loads(self.fixture.read_text())) as collect, \
@@ -137,13 +137,31 @@ runpy.run_module(sys.argv[0], run_name="__main__")
         outcome = self.execute(self.args(modified), guarded=True)
         self.assertEqual(outcome.returncode,1)
         self.assertEqual(json.loads(outcome.stdout)["reason"],"storage_failed")
-        self.ini.write_text("[DEFAULT]\nPVZ_ID=ПВЗ_01\nENV_MODE=production\n",encoding="utf-8")
+        self.ini.write_text("[DEFAULT]\nPVZ_ID=ПВЗ_01\nENV_MODE=production\nAGENT_CODE=LAB-agent\n",encoding="utf-8")
         with patch.dict(os.environ, {"PVZ_CONFIG_PATH":str(self.ini)}), redirect_stdout(io.StringIO()), \
              patch.object(kpi_local,"_production_collect",side_effect=AssertionError) as collect:
             self.assertEqual(kpi_local.run_local(parser,parser.parse_args(self.args(include_fixture=False))),1)
             collect.assert_not_called()
         with sqlite3.connect(self.db) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM outbox").fetchone(),(1,))
+
+    def test_installation_home_cannot_be_rebound_by_new_local_ini(self):
+        self.assertEqual(self.execute(self.args(), guarded=True).returncode,0)
+        self.ini.write_text("[DEFAULT]\nPVZ_ID=foreign-point\nENV_MODE=test\nAGENT_CODE=LAB-agent\n",encoding="utf-8")
+        refused=self.execute(self.args(),guarded=True)
+        self.assertEqual(refused.returncode,1)
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(db.execute("SELECT point FROM installation_home").fetchone(),("ПВЗ_01",))
+            self.assertEqual(db.execute("SELECT count(*) FROM outbox").fetchone(),(1,))
+
+    def test_unknown_existing_home_is_never_inferred(self):
+        self.assertEqual(self.execute(self.args(), guarded=True).returncode,0)
+        with sqlite3.connect(self.db) as db:
+            db.execute("DROP TABLE installation_home")
+        self.assertEqual(self.execute(self.args(),guarded=True).returncode,1)
+        with sqlite3.connect(self.db) as db:
+            self.assertIsNone(db.execute("SELECT name FROM sqlite_schema WHERE name='installation_home'").fetchone())
+            self.assertEqual(db.execute("SELECT count(*) FROM outbox").fetchone(),(1,))
 
     def test_parser_effective_mode_and_no_raw_save(self):
         from scheduler_runner.utils.parser import parser_invocation as inv

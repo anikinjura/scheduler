@@ -1,0 +1,1 @@
+Pinned b06c3f7 plus Task 1 overlay. C1 extracts neutral filesystem/token/installation identity primitives and makes foreign-site grants explicit. C2 pins local KPI writer to an installation home without changing normal failover. C3 tests separation, defaults and compatibility.

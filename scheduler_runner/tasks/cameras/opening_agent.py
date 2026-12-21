@@ -10,7 +10,7 @@ import sys
 import time
 
 from ..operations import contract as c, opening, runtime
-from ..system.health_store import local_path
+from scheduler_runner.agent.paths import local_path
 
 # Provider and ID both required. Distinguish an empty successful scan from
 # permission/other failures; send no error strings into telemetry.

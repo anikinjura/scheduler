@@ -4,11 +4,11 @@ import os
 from pathlib import Path
 import sqlite3
 from uuid import uuid4
-from ...utils.delivery.pause import check_pause, save_pause
+from ...agent.storage import outbox as queue
+from ...utils.delivery.pause import save_pause
 
 from . import contract as c
-from ...utils.delivery.ack_marks import remember_ack
-from ..system.health_store import local_path
+from scheduler_runner.agent.paths import local_path
 
 APP_ID=0x50565A4F
 DDL = (
@@ -181,36 +181,16 @@ class OperationsStore:
             save_pause(db,self.scope,until_ms)
 
     def claim(self, now_ms, limit, lease_ms, max_bytes=65536):
-        result = []
         if not (type(limit) is int and 1 <= limit <= 1000 and lease_ms > 0 and max_bytes > 0):
             raise ValueError("invalid lease")
         with self._write() as db:
-            check_pause(db,self.scope,now_ms)
-            db.execute("""UPDATE outbox SET state='pending',token=NULL,expires=NULL
-                          WHERE stream=? AND device=? AND state='leased' AND expires<=?""",(*self.scope,now_ms))
-            rows = db.execute("""SELECT message_id,payload,attempts FROM outbox WHERE stream=? AND device=?
-                      AND state='pending' AND retry<=? ORDER BY retry,queued,revision LIMIT ?""",
-                      (*self.scope,now_ms,limit)).fetchall()
-            for row in rows:
-                if len(row["payload"])>max_bytes:
-                    break
-                max_bytes -= len(row["payload"])
-                token = uuid4().hex
-                db.execute("""UPDATE outbox SET state='leased',token=?,expires=?,attempts=attempts+1
-                              WHERE stream=? AND device=? AND message_id=?""",
-                           (token,now_ms+lease_ms,*self.scope,row["message_id"]))
-                result.append(dict(message_id=row["message_id"], payload_json=row["payload"].decode("utf-8"),
-                                   attempts=row["attempts"]+1,lease_token=token))
-        return result
+            layout, values = queue.Layout.OPERATIONS, self.scope
+            return queue.claim(db,layout,values,now_ms,limit,lease_ms,max_bytes,pause_scope=self.scope)
 
     def settle(self,message_id,lease_token,outcome,now_ms,*,receipt_id=None,retry_at_ms=None,error_code=None):
         if outcome not in ("acked","pending","quarantined") or (outcome=="acked")!=bool(receipt_id):
             raise ValueError("invalid settlement")
         with self._write() as db:
-            changed = db.execute("""UPDATE outbox SET state=?,token=NULL,expires=NULL,receipt=?,error=?,
-                                 retry=coalesce(?,retry) WHERE stream=? AND device=?
-                                 AND message_id=? AND state='leased' AND token=? AND expires>?""",
-                (outcome,receipt_id,error_code,retry_at_ms,*self.scope,message_id,lease_token,now_ms)).rowcount==1
-            if changed and outcome=="acked":
-                remember_ack(db,*self.scope,now_ms)
-            return changed
+            layout, values = queue.Layout.OPERATIONS, self.scope
+            return queue.settle(db,layout,values,message_id,lease_token,outcome,now_ms,
+                                receipt_id=receipt_id,retry_at_ms=retry_at_ms,error_code=error_code, ack_scope=self.scope)

@@ -9,6 +9,8 @@ import sqlite3
 import time
 import uuid
 
+import delivery  # initialize the repository import path for standalone lab tools
+from scheduler_runner.agent.identity import site_allowed
 from pipeline_contract import IDENT, canonical, millis, validate_message
 
 MAX_BODY=65536
@@ -167,7 +169,7 @@ class Inbox:
 
 class Receiver:
     def __init__(self, inbox, credentials, agents, assignments, now=clock,
-                 max_age_ms=2*86400000, future_ms=30000, decode=None):
+                 max_age_ms=2*86400000, future_ms=30000, decode=None, *, grants=()):
         # credentials {secret: agentCode}; agents {agentCode: (pickupPointCode, active)};
         # assignments contains exact (agentCode, pickupPointCode, deviceCode, metricCode, source) tuples.
         if not credentials or any(not isinstance(secret,str) or not re.fullmatch(r"[A-Za-z0-9._~-]{16,256}",secret) for secret in credentials):
@@ -176,6 +178,7 @@ class Receiver:
         self.credentials=dict(credentials)
         self.agents=dict(agents)
         self.assignments=frozenset(assignments)
+        self.grants=frozenset(grants)
         self.max_age_ms,self.future_ms=max_age_ms,future_ms
         self.decode = decode
 
@@ -232,7 +235,7 @@ class Receiver:
         scope = tuple(doc.get(k) for k in keys)
         if scope[0] != agent:
             return "AGENT_MISMATCH"
-        if scope[1] != site:
+        if not site_allowed(agent, site, scope[1], self.grants):
             return "SITE_MISMATCH"
         if not all(type(v) is str for v in scope) or scope not in self.assignments:
             return "ASSIGNMENT_MISSING"

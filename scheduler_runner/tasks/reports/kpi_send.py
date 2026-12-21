@@ -12,12 +12,7 @@ from scheduler_runner.utils.delivery.https_transport import LoopbackTransport, v
 from scheduler_runner.utils.delivery.sender import Sender
 
 
-def read_lab_token(path):
-    with Path(path).open("r", encoding="ascii") as stream:
-        token = stream.read(1025).strip()
-    if not 16 <= len(token) <= 1024 or any(not 33 <= ord(c) <= 126 for c in token):
-        raise ValueError("invalid_lab_token")
-    return token
+from scheduler_runner.agent.credentials import read_lab_token
 
 
 def main():

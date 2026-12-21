@@ -64,20 +64,10 @@ def main():
         scopes = (args.agent_code, args.point_code, *args.device)
         if not all(contract.CODE.fullmatch(code) for code in scopes):
             raise ValueError
-        profiles = {}
-        for file in args.profile:
-            profile = contract.load_profile(file)
-            if profile.schema_version in profiles:
-                raise ValueError
-            profiles[profile.schema_version] = profile
+        profiles = contract.profiles_from_files(args.profile)
 
         def decode(doc):
-            contract.validate_message(doc, profiles)
-            profile = profiles[doc["schemaVersion"]]
-            source = doc if profile == contract.V1 else doc["payload"]
-            for field in profile.paths[contract.MEASUREMENTS.index("observedAt")]:
-                source = source[field]
-            return millis(source)
+            return millis(contract.decode_message(doc, profiles)["observedAt"])
 
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(args.cert, args.key)

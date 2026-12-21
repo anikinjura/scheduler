@@ -5,19 +5,22 @@ from scheduler_runner.utils.filesystem import FileSystemUtils, call_with_timeout
 from ..operations.copy_result import CopyAttempt
 
 
-def count_files_within_days(directory: Path, days: int) -> int:
+def count_files_within_days(directory: Path, days: int, *, on_scan_error=None) -> int:
     import os
     from datetime import datetime, timedelta
 
     count = 0
     threshold_time = datetime.now() - timedelta(days=days)
-    for root, _, files in os.walk(directory):
+    walk = os.walk(directory) if on_scan_error is None else os.walk(directory, onerror=on_scan_error)
+    for root, _, files in walk:
         for file in files:
             file_path = Path(root) / file
             try:
                 if datetime.fromtimestamp(file_path.stat().st_mtime) >= threshold_time:
                     count += 1
-            except Exception:
+            except Exception as exc:
+                if on_scan_error is not None:
+                    on_scan_error(exc)
                 continue
     return count
 
@@ -36,6 +39,12 @@ def run_attempt(input_dirs, output_dir, *, max_age_days, conflict_mode, logger,
     copied_files = skipped_files = errors = 0
     complete = True
     reason = "source_unavailable"
+    scan_errors = 0
+
+    def incomplete(_exc):
+        nonlocal scan_errors
+        scan_errors += 1
+
     try:
         source_dirs = []
         for input_dir in input_dirs:
@@ -55,7 +64,8 @@ def run_attempt(input_dirs, output_dir, *, max_age_days, conflict_mode, logger,
         logger.info("Старт копирования: %s -> %s (порог: %s дней)", ", ".join([str(p) for p in source_dirs]), dest_dir, max_age_days)
 
         reason = "copy_error"
-        files_to_copy = encountered = sum(count(source_dir, max_age_days) for source_dir in source_dirs)
+        count_options = {"on_scan_error": incomplete} if count is count_files_within_days else {}
+        files_to_copy = encountered = sum(count(source_dir, max_age_days, **count_options) for source_dir in source_dirs)
         logger.info("Обнаружено %s файлов, подходящих под критерии копирования", files_to_copy)
 
         if files_to_copy == 0:
@@ -67,12 +77,14 @@ def run_attempt(input_dirs, output_dir, *, max_age_days, conflict_mode, logger,
                 logger.info("Копирование из источника: %s", source_dir)
                 # Helper can abort before returning its per-root counters.
                 complete = False
+                copy_options = {"on_scan_error": incomplete} if copier is copy_recent_files else {}
                 file_result = copier(
                     src=source_dir,
                     dst=dest_dir,
                     days_threshold=max_age_days,
                     conflict_mode=conflict_mode,
                     logger=logger,
+                    **copy_options,
                 )
                 copied_files += file_result.get("CopiedFiles", 0)
                 skipped_files += file_result.get("SkippedFiles", 0)
@@ -97,6 +109,14 @@ def run_attempt(input_dirs, output_dir, *, max_age_days, conflict_mode, logger,
         logger.critical("Критическая ошибка: %s", str(e), exc_info=True)
         failure = f"ошибка {type(e).__name__}: {e}"
 
+    if scan_errors:
+        # Diagnostic only: do not activate failure notifications or change
+        # the previous shutdown and exit decisions.
+        complete = False
+        if encountered == 0:
+            encountered = None
+        if not (copied_files or skipped_files):
+            reason = "copy_error"
     if not complete and (copied_files or skipped_files):
         reason = "partial"
     return CopyAttempt(reason, encountered, copied_files, skipped_files, errors, complete), failure, should_shutdown

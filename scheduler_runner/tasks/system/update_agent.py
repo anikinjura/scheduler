@@ -12,7 +12,7 @@ import time
 from uuid import uuid4
 
 from ..operations import contract as c, runtime, update_result as update
-from .health_store import local_path
+from scheduler_runner.agent.paths import local_path
 
 
 def parser():

@@ -122,7 +122,8 @@ def copy_recent_files(
     dst: Path,
     days_threshold: int,
     conflict_mode: str,
-    logger: logging.Logger
+    logger: logging.Logger,
+    *, on_scan_error=None,
 ) -> Dict[str, int]:
     """
     Копирует файлы из src в dst, которые были изменены за последние days_threshold дней.
@@ -140,7 +141,8 @@ def copy_recent_files(
 
     logger.info(f"Начало копирования файлов из {src} в {dst} за последние {days_threshold} дней")
 
-    for root, _, files in os.walk(src):
+    walk = os.walk(src) if on_scan_error is None else os.walk(src, onerror=on_scan_error)
+    for root, _, files in walk:
         for file in files:
             src_file = Path(root) / file
             try:

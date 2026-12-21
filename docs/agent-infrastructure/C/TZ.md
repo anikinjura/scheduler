@@ -1,0 +1,1 @@
+An authenticated active installation may report an assigned subject in its home site, or a foreign site only with an explicit principal/site grant and an existing exact assignment. Writer mode, agent and home are distinct from report subject. No silent production identity migration or authorization from payload.

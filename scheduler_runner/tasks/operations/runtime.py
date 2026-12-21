@@ -6,7 +6,7 @@ import time
 
 from . import contract as c
 from .store import OperationsStore
-from ..system.health_store import local_path
+from scheduler_runner.agent.paths import local_path
 from ...utils.delivery.https_transport import LoopbackTransport, validate_url
 from ...utils.delivery.sender import Sender
 

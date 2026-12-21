@@ -3,6 +3,10 @@ import json
 import re
 import urllib.parse
 import urllib.request
+
+import delivery  # initialize standalone lab source path
+from receiver import delivery_key
+from scheduler_runner.tasks.cameras import camera_contract
 from pipeline_contract import CODE, canonical, millis, stamp
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -18,7 +22,8 @@ def numeric(value):
     return value
 
 class ComposeREST:
-    def __init__(self,origin,slug,token,directory_modules,telemetry_handle="Telemetry",ssl_context=None):
+    def __init__(self,origin,slug,token,directory_modules,telemetry_handle="Telemetry",ssl_context=None,
+                 *, camera_profiles=None, delegated_sites=()):
         host=urllib.parse.urlsplit(origin)
         if (host.scheme not in ("http","https") or host.hostname!="127.0.0.1" or not host.port or
                 host.path not in ("","/") or host.query or host.fragment or host.username or host.password or
@@ -28,6 +33,8 @@ class ComposeREST:
             raise ValueError("separate lab token required")
         self.base=origin.rstrip("/")+"/api/compose"
         self.token,self.slug=token,slug
+        self.camera_profiles = None if camera_profiles is None else dict(camera_profiles)
+        self.delegated_sites = frozenset(delegated_sites)
         self.opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),
                                                 urllib.request.HTTPSHandler(context=ssl_context))
         options=dict(directory_modules,telemetry=telemetry_handle)
@@ -109,7 +116,8 @@ class ComposeREST:
         values=self._values(current)
         if values.get("edgeDeliveryKey")!=key:
             raise ReadbackMismatch("wrong delivery key")
-        doc=json.loads(values["edgePayload"])
+        wire = json.loads(values["edgePayload"])
+        doc = self._normalize(key, wire)
         # Check the business fields, not just a copy of the input payload.
         for f in ("messageId","quality","reason","source"):
             if values.get(f)!=doc[f]:
@@ -128,21 +136,32 @@ class ComposeREST:
         val=values.get("valueBoolean")
         if (doc["value"] is True and val not in ("1","true")) or (doc["value"] is not True and val not in (None,"","0","false")):
             raise ReadbackMismatch("stored boolean differs")
-        return rid,doc
+        return rid,wire
 
-    def create(self,key,doc,received_ms):
+    def _normalize(self, key, wire):
+        try:
+            observation = camera_contract.decode_message(wire, self.camera_profiles)
+        except ValueError as exc:
+            raise ReadbackMismatch("unsupported or invalid camera observation") from exc
+        if key != delivery_key(wire):
+            raise ReadbackMismatch("delivery key does not identify this envelope")
+        return observation
+
+    def create(self,key,wire,received_ms):
+        doc = self._normalize(key, wire)
         pp,point=self._resolve("pickupPoint",doc["pickupPointCode"])
         ag,agent=self._resolve("sourceAgent",doc["agentCode"])
         dev,device=self._resolve("device",doc["deviceCode"])
         metric,descriptor=self._resolve("metricType",doc["metricCode"])
-        if agent.get("status")!="active" or agent.get("pickupPoint")!=pp or device.get("pickupPoint")!=pp or descriptor.get("status")!="active":
+        if agent.get("status")!="active" or device.get("pickupPoint")!=pp or descriptor.get("status")!="active":
             raise ReadbackMismatch("current directory scope not permitted")
         tenant=numeric(point.get("tenant"))
+        self._verify_site(doc, agent, pp, tenant)
         tenant_record=self._request("GET",self._path("tenant")+tenant)
         if tenant_record.get("recordID")!=tenant or tenant_record.get("namespaceID")!=self.namespace_id:
             raise ReadbackMismatch("tenant scope changed")
         fields={"tenant":tenant,"pickupPoint":pp,"sourceAgent":ag,"device":dev,"metricType":metric,
-                "edgeDeliveryKey":key,"edgePayload":canonical(doc),"quality":doc["quality"],"reason":doc["reason"],
+                "edgeDeliveryKey":key,"edgePayload":canonical(wire),"quality":doc["quality"],"reason":doc["reason"],
                 "validUntil":doc["validUntil"],"observedAt":doc["observedAt"],"receivedAt":stamp(received_ms),
                 "source":doc["source"],"messageId":doc["messageId"]}
         if "edgeRevision" in self.telemetry_fields:
@@ -156,3 +175,17 @@ class ComposeREST:
         if doc["value"] is not None:
             fields["valueBoolean"]="1" if doc["value"] else "0"
         self._request("POST",self._path("telemetry"),body={"values":[{"name":k,"value":v} for k,v in fields.items()]})
+
+    def _verify_site(self, doc, agent, point_id, tenant):
+        home_id = numeric(agent.get("pickupPoint"))
+        if home_id == point_id:
+            return
+        from scheduler_runner.agent.identity import site_allowed
+
+        home = self._request("GET", self._path("pickupPoint") + home_id)
+        if home.get("recordID") != home_id or home.get("namespaceID") != self.namespace_id:
+            raise ReadbackMismatch("agent home site readback scope changed")
+        values = self._values(home)
+        if (values.get("tenant") != tenant or
+                not site_allowed(doc["agentCode"], values.get("code"), doc["pickupPointCode"], self.delegated_sites)):
+            raise ReadbackMismatch("foreign site is not delegated within the tenant")

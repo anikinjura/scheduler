@@ -203,7 +203,7 @@ class MarksAndCliTests(StatusFixture, TestCase):
         self.assertEqual(self.cli()["payload"]["leased"],1)
         retry=store.claim(131,1,100)[0]
         self.assertFalse(other.settle(retry["message_id"],retry["lease_token"],"acked",132,receipt_id="synthetic"))
-        with patch("scheduler_runner.tasks.operations.store.remember_ack",side_effect=sqlite3.OperationalError("fixture")):
+        with patch("scheduler_runner.agent.storage.outbox.remember_ack",side_effect=sqlite3.OperationalError("fixture")):
             with self.assertRaises(sqlite3.OperationalError):
                 store.settle(retry["message_id"],retry["lease_token"],"acked",133,receipt_id="synthetic")
         with closing(sqlite3.connect(self.db)) as db,db:

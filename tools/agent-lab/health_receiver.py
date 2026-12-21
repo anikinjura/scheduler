@@ -11,7 +11,7 @@ import uuid
 import delivery  # initialize repo imports from the standalone lab entry point
 from receiver import serve
 from scheduler_runner.tasks.system import health_contract as c
-from scheduler_runner.tasks.system.health_store import local_path
+from scheduler_runner.agent.paths import local_path
 
 APP_ID=0x50564948
 

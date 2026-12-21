@@ -202,8 +202,8 @@ def build_message(fact, *, message_id, revision, profile=V1):
     return validate_message(message, {profile.schema_version:profile})
 
 
-def validate_message(message, supported_profiles=None):
-    """Default decoder accepts v1 only; v17 needs an explicitly supplied profile."""
+def decode_message(message, supported_profiles=None):
+    """Return canonical measurement names; retain the input envelope separately."""
     _check(type(message) is dict and ENVELOPE | set(SCOPE) <= message.keys(), "invalid_envelope")
     version = message["schemaVersion"]
     profiles = {1:V1} if supported_profiles is None else supported_profiles
@@ -233,7 +233,22 @@ def validate_message(message, supported_profiles=None):
     _check("evidenceAt" not in values or values["evidenceAt"] is not None, "null_evidence")
     _validate_values(tuple(values.get(k) for k in ("quality", "reason", "value", "observedAt", "validUntil", "evidenceAt")))
     _check(payload == _encode_measurements(profile, values), "unexpected_measurement")
+    return {**{key: message[key] for key in (*SCOPE, "messageId", "revision")}, **values}
+
+
+def validate_message(message, supported_profiles=None):
+    """Default decoder accepts v1 only; other versions need an explicit profile."""
+    decode_message(message, supported_profiles)
     return message
+
+
+def profiles_from_files(files):
+    profiles = {}
+    for path in files:
+        profile = load_profile(path)
+        _check(profile.schema_version not in profiles, "duplicate_profile_version")
+        profiles[profile.schema_version] = profile
+    return profiles
 
 
 def canonical_bytes(message, supported_profiles=None):

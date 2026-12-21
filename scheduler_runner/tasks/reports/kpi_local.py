@@ -7,11 +7,13 @@ import os
 from pathlib import Path
 import sqlite3
 
+from scheduler_runner.agent.identity import Installation
+
 from .kpi_contract import CODE, ContractError, load_profile, normalize_result
 from .storage.kpi_sqlite_store import KPIStore, StoreError
 
 
-def _read_identity():
+def _read_identity(expected_agent=None):
     config = ConfigParser(interpolation=None)
     with Path(os.environ.get("PVZ_CONFIG_PATH", r"C:\tools\pvz_config.ini")).open(encoding="utf-8") as file:
         config.read_file(file)
@@ -20,6 +22,11 @@ def _read_identity():
     pvz = settings.get("pvz_id", "")
     if mode not in ("test", "production") or not CODE.fullmatch(pvz) or pvz.upper() == "UNKNOWN":
         raise ValueError("explicit_mode_and_pvz_required")
+    if expected_agent is not None:
+        declared=settings.get("agent_code", "")
+        if (mode=="production" or declared) and declared!=expected_agent:
+            raise ValueError("installation_agent_mismatch")
+        Installation(mode,expected_agent,pvz)
     return mode, pvz
 
 
@@ -62,7 +69,7 @@ def run_local(parser, args):
     try:
         if date.fromisoformat(args.execution_date).isoformat() != args.execution_date:
             raise ValueError("invalid_report_date")
-        mode, pvz = _read_identity()
+        mode, pvz = _read_identity(args.kpi_agent_code)
         if not CODE.fullmatch(args.kpi_agent_code) or bool(args.kpi_fixture) != (mode == "test"):
             raise ValueError("invalid_agent_or_fixture")
         profile = load_profile(args.kpi_contract)
@@ -76,7 +83,7 @@ def run_local(parser, args):
     if db_path.exists():
         try:
             KPIStore(db_path, state_root=args.kpi_state_root, mode=mode,
-                     agent_code=args.kpi_agent_code).verify_profile(profile)
+                     agent_code=args.kpi_agent_code, home_point=pvz).verify_profile(profile)
         except (StoreError, sqlite3.Error, ContractError, OSError):
             _emit("error", reason="storage_failed")
             return 1
@@ -97,7 +104,7 @@ def run_local(parser, args):
 
     try:
         store = KPIStore(args.kpi_db, state_root=args.kpi_state_root, mode=mode,
-                         agent_code=args.kpi_agent_code, profile=profile)
+                         agent_code=args.kpi_agent_code, profile=profile, home_point=pvz)
         result = store.record(fact)
     except (StoreError, sqlite3.Error, ContractError, OSError):
         _emit("error", reason="storage_failed")
