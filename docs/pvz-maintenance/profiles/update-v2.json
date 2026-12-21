@@ -1,0 +1,1 @@
+{"stream":"update_result","schemaVersion":2,"fields":{"runId":"attemptId","dryRun":"preview","headBefore":"previousCommit","headAfter":"resultingCommit","remoteCommit":"observedRemoteCommit"}}

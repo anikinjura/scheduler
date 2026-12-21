@@ -1,0 +1,43 @@
+{
+  "acknowledged": 2,
+  "cleanup_unchanged": true,
+  "originalReceipt": "bfbe8f658717454ba19f53b9933f7299",
+  "wire": [
+    {
+      "agentCode": "lab-agent",
+      "deviceCode": "lab-update",
+      "messageId": "81fca646-3c59-4d9a-a9f1-139c321e9c02",
+      "observedAt": "2026-12-20T23:02:28.207Z",
+      "payload": {
+        "dryRun": true,
+        "headAfter": "1111111111111111111111111111111111111111",
+        "headBefore": "1111111111111111111111111111111111111111",
+        "remoteCommit": "2222222222222222222222222222222222222222",
+        "runId": "81fca646-3c59-4d9a-a9f1-139c321e9c02"
+      },
+      "pickupPointCode": "lab-point",
+      "reason": "update_available",
+      "revision": 1,
+      "schemaVersion": 1,
+      "stream": "update_result"
+    },
+    {
+      "agentCode": "lab-agent",
+      "deviceCode": "lab-update",
+      "messageId": "8f153600-dfce-4abc-9088-3ef83a4b5b07",
+      "observedAt": "2026-12-20T23:02:28.207Z",
+      "payload": {
+        "attemptId": "8f153600-dfce-4abc-9088-3ef83a4b5b07",
+        "observedRemoteCommit": "2222222222222222222222222222222222222222",
+        "preview": false,
+        "previousCommit": "1111111111111111111111111111111111111111",
+        "resultingCommit": null
+      },
+      "pickupPointCode": "lab-point",
+      "reason": "head_unverified",
+      "revision": 2,
+      "schemaVersion": 2,
+      "stream": "update_result"
+    }
+  ]
+}

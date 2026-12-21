@@ -29,7 +29,7 @@ import argparse
 from scheduler_runner.tasks.system.config.scripts.updater_config import SCRIPT_CONFIG
 from scheduler_runner.utils.logging import configure_logger
 
-def parse_arguments():
+def parse_arguments(argv=None):
     """
     Парсит аргументы командной строки.
     --branch: ветка для обновления (по умолчанию из конфига)
@@ -51,7 +51,7 @@ def parse_arguments():
         "--detailed_logs", action="store_true",
         help="Включить детализированные логи (DEBUG)"
     )
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 def get_local_commit(repo_dir: Path, branch: str) -> Optional[str]:
     """
@@ -66,7 +66,7 @@ def get_local_commit(repo_dir: Path, branch: str) -> Optional[str]:
         )
         return result.stdout.strip()
     except subprocess.CalledProcessError as e:
-        if "detected dubious ownership" in e.stderr.lower():
+        if "detected dubious ownership" in (e.stderr or "").lower():
             # Обнаружена проблема с безопасностью Git, добавляем директорию в безопасные
             subprocess.run(
                 ["git", "config", "--global", "--add", "safe.directory", str(repo_dir)],
@@ -98,7 +98,7 @@ def get_remote_commit(repo_dir: Path, branch: str) -> Optional[str]:
         # stdout вида: "<hash>\trefs/heads/<branch>"
         return result.stdout.split()[0] if result.stdout else None
     except subprocess.CalledProcessError as e:
-        if "detected dubious ownership" in e.stderr.lower():
+        if "detected dubious ownership" in (e.stderr or "").lower():
             # Обнаружена проблема с безопасностью Git, добавляем директорию в безопасные
             subprocess.run(
                 ["git", "config", "--global", "--add", "safe.directory", str(repo_dir)],
@@ -214,7 +214,7 @@ def ensure_origin(repo_dir: Path, repo_url: str, logger) -> None:
         logger.error(f"Ошибка при проверке/установке origin: {e}")
         sys.exit(6)
 
-def main():
+def main(argv=None, *, result_callback=None, invocation_path=None):
     """
     Основная функция:
     - Парсит аргументы.
@@ -226,7 +226,7 @@ def main():
     - При необходимости выполняет обновление.
     - При обновлении самого скрипта — перезапускает себя.
     """
-    args = parse_arguments()
+    args = parse_arguments() if argv is None else parse_arguments(argv)
     repo_dir = Path(SCRIPT_CONFIG["REPO_DIR"]).resolve()
 
     # Настройка централизованного логгера
@@ -235,6 +235,14 @@ def main():
         task_name=SCRIPT_CONFIG["TASK_NAME"],
         detailed=args.detailed_logs or SCRIPT_CONFIG["DETAILED_LOGS"],
     )
+
+    def done(phase, remote=None):
+        if result_callback is not None:
+            try:
+                result_callback(phase, remote)
+            except Exception:
+                # The updater's success/failure/exec lifecycle is authoritative.
+                logger.warning("UPDATE_TELEMETRY_NOT_RECORDED")
 
     # Проверяем режим среды
     env_mode = SCRIPT_CONFIG.get('ENV_MODE', 'production')
@@ -250,11 +258,16 @@ def main():
     branch = args.branch
 
     # Проверка и установка origin
-    ensure_origin(repo_dir, SCRIPT_CONFIG["REPO_URL"], logger)
+    try:
+        ensure_origin(repo_dir, SCRIPT_CONFIG["REPO_URL"], logger)
+    except (Exception, SystemExit):
+        done("origin_failed")
+        raise
 
     # Проверяем, что это git-репозиторий
     if not (repo_dir / ".git").exists():
         logger.error("В текущей директории не найден git-репозиторий!")
+        done("repository_missing")
         sys.exit(2)
 
     # Получаем локальный и удалённый коммиты
@@ -265,6 +278,7 @@ def main():
 
     if not local_commit or not remote_commit:
         logger.error("Не удалось получить информацию о коммитах. Проверьте git и подключение к origin.")
+        done("commit_unavailable", remote_commit)
         sys.exit(3)
 
     # Сравниваем коммиты
@@ -272,17 +286,23 @@ def main():
         logger.info("Обнаружены обновления.")
         if args.dry_run:
             logger.info("Режим dry-run: обновление не выполняется.")
+            done("dry_check", remote_commit)
             sys.exit(0)
         logger.info("Начинаю обновление...")
-        success = pull_updates(repo_dir, branch, logger)
+        try:
+            success = pull_updates(repo_dir, branch, logger)
+        except Exception:
+            done("pull_failed", remote_commit)
+            raise
         if success:
             logger.info("Обновление завершено успешно.")
+            done("pull_success", remote_commit)
             # Проверяем, обновился ли сам скрипт, и если да — перезапускаем
             script_path = Path(__file__).resolve()
             try:
                 # Подробности проверки обновления скрипта в DEBUG
                 script_mtime = os.path.getmtime(script_path)
-                argv_mtime = os.path.getmtime(sys.argv[0])
+                argv_mtime = os.path.getmtime(sys.argv[0] if invocation_path is None else invocation_path)
                 logger.debug(f"mtime скрипта: {script_mtime}, mtime sys.argv[0]: {argv_mtime}")
                 if script_mtime != argv_mtime:
                     logger.info("Скрипт обновился, перезапуск...")
@@ -292,9 +312,11 @@ def main():
             sys.exit(0)
         else:
             logger.error("Ошибка при обновлении.")
+            done("pull_failed", remote_commit)
             sys.exit(4)
     else:
         logger.info("Обновлений не найдено.")
+        done("no_updates", remote_commit)
         sys.exit(0)
 
 if __name__ == "__main__":
