@@ -31,8 +31,9 @@ assert.equal(db["event-new"]._captureBuild,build)
 assert.ok(!("_captureBuild" in db["event-mixed"]))
 assert.equal(worker.agreedCaptureBuild(undefined),null)
 assert.equal(worker.agreedCaptureBuild(build),build)
-assert.equal(worker.compatibleRuntimeBuild({loaded:build,manifest:build,dailyProtocol:2,snapshotProtocol:2}),true)
+assert.equal(worker.compatibleRuntimeBuild({loaded:build,manifest:build,dailyProtocol:3,snapshotProtocol:2}),true)
 assert.equal(worker.compatibleRuntimeBuild(null),false)
+assert.equal(worker.compatibleRuntimeBuild({loaded:build,manifest:build,dailyProtocol:2,snapshotProtocol:2}),false)
 assert.equal(worker.compatibleRuntimeBuild({loaded:build,manifest:build,dailyProtocol:null,snapshotProtocol:2}),false)
 // A manifest claiming a different build cannot change the loaded JS stamp.
 chrome.runtime.getManifest=()=>({version:"0.12.0"})
@@ -84,7 +85,7 @@ function send(raw,s=sender){return new Promise((resolve,reject)=>{
   for(const listener of messages)listener(raw,s,done)
 })}
 const status=await send("edge-export-build",{id:runtime.id,url:runtime.getURL("popup.html")})
-assert.equal(status.loaded,build);assert.equal(status.dailyProtocol,2);assert.equal(status.snapshotProtocol,2)
+assert.equal(status.loaded,build);assert.equal(status.dailyProtocol,3);assert.equal(status.snapshotProtocol,2)
 assert.equal((await send("edge-export-build")).loaded,build)
 for(const [i,mark] of [undefined,build].entries()){
   const id=webcrypto.randomUUID()
@@ -162,6 +163,7 @@ async function directCapture(report) {
   return saved[0]
 }
 assert.equal((await directCapture(null))._captureBuild,undefined)
+assert.equal((await directCapture({loaded:build,manifest:build,dailyProtocol:2,snapshotProtocol:2}))._captureBuild,undefined)
 assert.equal((await directCapture({loaded:build,manifest:build,dailyProtocol:null,snapshotProtocol:2}))._captureBuild,undefined)
-assert.equal((await directCapture({loaded:build,manifest:build,dailyProtocol:2,snapshotProtocol:2}))._captureBuild,build)
+assert.equal((await directCapture({loaded:build,manifest:build,dailyProtocol:3,snapshotProtocol:2}))._captureBuild,build)
 console.log('Issue #4: direct browser journal does not leak new marker into stale exporter PASS')

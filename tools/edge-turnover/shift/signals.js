@@ -96,7 +96,7 @@ async function removeShiftEvents(keys) {
 const extensionBuildPattern = /^(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2,3}$/
 // Build stamp of the loaded code, not just the manifest on disk. Keep in
 // sync with manifest.json (regression checks this at release time).
-const loadedExtensionBuild = "0.11.1"
+const loadedExtensionBuild = "0.11.2"
 function currentExtensionBuild() { return loadedExtensionBuild }
 function manifestExtensionBuild() {
   const build = chrome.runtime.getManifest?.().version
@@ -105,7 +105,7 @@ function manifestExtensionBuild() {
 function compatibleRuntimeBuild(report) {
   const build = currentExtensionBuild()
   return build === manifestExtensionBuild() && report?.loaded === build &&
-    report.manifest === build && report.dailyProtocol === 2 && report.snapshotProtocol === 2
+    report.manifest === build && report.dailyProtocol === 3 && report.snapshotProtocol === 2
 }
 function agreedCaptureBuild(senderBuild) {
   // Old content scripts did not provide a stamp. A mixed producer/writer

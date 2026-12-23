@@ -1,8 +1,11 @@
-const dailyExportProtocol = 2 // versioned serializer and same-day repair
+const dailyExportProtocol = 3 // durable confirmed/pending export state
 const local = chrome.storage.local
 const dayMs = 86400000
 const moscow = time => new Date(time + 3 * 3600000).toISOString()
 const dayOf = time => moscow(time).slice(0,10)
+const completedReceipt = state => ({id:state.id,hash:state.hash,count:state.count,
+  exporterBuild:state.exporterBuild ?? null})
+const knownCount = value => Number.isSafeInteger(value) && value >= 0 ? value : 0
 
 async function exportDays(now = Date.now()) {
   const snapshot = await readShiftJournal()
@@ -25,34 +28,43 @@ async function exportDays(now = Date.now()) {
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
       new TextEncoder().encode(json)))).join("-")
     let state = snapshot[marker]
+    // Accept the old flat marker as well as a pending marker containing the
+    // previous completed receipt. Never replace that receipt on interruption.
+    let lastComplete = state?.complete ? completedReceipt(state) : state?.lastComplete
+    const minimumCount = Math.max(knownCount(state?.count),knownCount(lastComplete?.count))
     if (state && !state.complete) {
       const [item] = await chrome.downloads.search({id:state.id})
       if (item?.state === "in_progress") continue
       if (item?.state === "complete" && item.exists) {
-        state.complete = true
+        state = {...state,complete:true}
+        delete state.lastComplete
+        lastComplete = completedReceipt(state)
         await local.set({[marker]:state, exportStatus:day + " · сохранено " + state.count})
       }
+    }
+    // Retain the count floor even after interruption, missing download
+    // history or a browser restart. An old pending marker without lastComplete
+    // still carries the size of its attempted export; do not infer missing data.
+    if (events.length < minimumCount) {
+      await local.set({exportStatus:day + " · прежний файл сохранён: журнал неполный"})
+      continue
     }
     // A previous exporter (including a pre-stamp marker) may have left an
     // invalid same-day file. Regenerate once with this loaded serializer.
     if (state?.complete && day === today && state.exporterBuild === currentExtensionBuild()) continue
-    const superseded = state?.complete && state.exporterBuild !== currentExtensionBuild()
-    if (superseded && Number.isInteger(state.count) && events.length < state.count) {
-      // A manual cleanup may have removed journal rows. Preserve the earlier
-      // complete file; recover it explicitly rather than export a smaller copy.
-      await local.set({exportStatus:day + " · прежний файл сохранён: журнал неполный"})
-      continue
-    }
     if (state?.complete && state.hash === hash) {
       if (day <= cutoff) await removeShiftEvents([...rows.map(([key]) => key), marker])
       continue
     }
     const filename = "PVZ-Diagnostics/pvz-shift-" + day + ".json"
     const id = await chrome.downloads.download({
-      filename, saveAs:false, conflictAction:superseded ? "uniquify" : "overwrite",
+      // Even if storage write or download history is lost, never overwrite a
+      // file at the canonical name. Chromium uses that name if it is free.
+      filename, saveAs:false, conflictAction:"uniquify",
       url:"data:application/json;charset=utf-8," + encodeURIComponent(json)
     })
-    await local.set({[marker]:{id,hash,count:events.length,exporterBuild:currentExtensionBuild()}, exportStatus:day + " · скачивание"})
+    await local.set({[marker]:{id,hash,count:events.length,exporterBuild:currentExtensionBuild(),
+      ...(lastComplete ? {lastComplete} : {})}, exportStatus:day + " · скачивание"})
 
   }
 }

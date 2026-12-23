@@ -193,11 +193,11 @@ async function popup() {
   const elements={}, calls=[]
   let fail=false
   const context={readShiftJournal:async()=>values,shiftStats:()=>({capture:{}}),confirm:()=>true,
-    currentExtensionBuild:()=>"0.11.1",compatibleRuntimeBuild:()=>true,
+    currentExtensionBuild:()=>"0.11.2",compatibleRuntimeBuild:()=>true,
     document:{getElementById:id=>elements[id]??={style:{}}},
     chrome:{storage:{local:{}},runtime:{sendMessage:async request=>{
       if (request==="edge-native-transient") return null
-      if (request==="edge-export-build") return {loaded:"0.11.1",manifest:"0.11.1",dailyProtocol:2,snapshotProtocol:2}
+      if (request==="edge-export-build") return {loaded:"0.11.2",manifest:"0.11.2",dailyProtocol:3,snapshotProtocol:2}
       calls.push(request.keys.length)
       return fail && calls.length===2 ? {ok:false} : {ok:true,protectedCount:1}
     }}}}
