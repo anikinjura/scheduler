@@ -1,0 +1,17 @@
+{
+  "mode": "production",
+  "localPvz": "REPLACE_WITH_EXACT_PVZ_ID",
+  "pickupPointCode": "PVZ-115",
+  "agentCode": "REPLACE_WITH_PILOT_AGENT_CODE",
+  "timezone": "+03:00",
+  "profileVersion": 1,
+  "minFiles": 1,
+  "validityMs": 7200000,
+  "refreshMs": 3600000,
+  "roots": {"local": "REPLACE_WITH_VERIFIED_ABSOLUTE_ROOT"},
+  "cameras": [
+    {"cameraId": "unv_001", "uid": "sklad", "rootKey": "local", "deviceCode": "pvz115-unv-001"},
+    {"cameraId": "unv_002", "uid": "client_area", "rootKey": "local", "deviceCode": "pvz115-unv-002"},
+    {"cameraId": "xiaomi_001", "uid": "78df72038cf0", "rootKey": "local", "deviceCode": "pvz115-xiaomi-001"}
+  ]
+}

@@ -1,0 +1,6 @@
+54d5ba2a7193db3030f70b08a39f4d42483db284adf71fee28e75bda5fac7eb2  tools/pvz115-pilot/CHECKLIST.md
+cd1f5b2c542c3fe93ad729b272deb503f58f4478556d36a6b99fb1b08c36f5ab  tools/pvz115-pilot/DEPLOY-115.md
+dbd3af6faa36210c25c4e879483d2a0ffc979a08a302e3b6dcc607bfb0599ca9  tools/pvz115-pilot/PLAN.md
+30fe0766ebe0a53b1973e27898bf34fc8b611dd48b585bbe492e763d723c8942  tools/pvz115-pilot/camera.example.json
+ee1fffeb5cd4c4e2e686b3837c4403fd2fbcefbe49d9e324f876c4d2af65ea76  tools/pvz115-pilot/pilot.py
+6d3b96983a4e2484b4c5195cafa1ca43c49636120a5cd367b59e00361e0184e9  tools/pvz115-pilot/test_pilot.py
