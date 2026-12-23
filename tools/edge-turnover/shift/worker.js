@@ -67,9 +67,9 @@ chrome.runtime.onInstalled.addListener(spoolSustain)
 chrome.runtime.onStartup.addListener(spoolSustain)
 chrome.alarms.onAlarm.addListener(a=>{if(a.name==="edge-native-test")scheduleSpool().catch(()=>{})})
 let journalTransportWarning=null
-async function journalCommit(updates,batchId,rows) {
+async function journalCommit(updates,batchId,rows,captureBuild = null) {
   // Retain capture provenance in the journal, not in v1/v2 packets or their IDs.
-  updates=Object.fromEntries(Object.entries(updates).map(([key,row])=>[key,tagJournalEvent(row)]))
+  updates=Object.fromEntries(Object.entries(updates).map(([key,row])=>[key,tagJournalEvent(row,captureBuild)]))
   let settings
   try { settings=await freshTransferSettings() } catch {
     journalTransportWarning="permission_check_unavailable"
@@ -96,7 +96,19 @@ async function journalCommit(updates,batchId,rows) {
     return {status:"journal_only",transient:true}
   }
 }
+function runtimeBuildReport() {
+  return {loaded:currentExtensionBuild(),manifest:manifestExtensionBuild(),
+    dailyProtocol:typeof dailyExportProtocol === "undefined" ? null : dailyExportProtocol,
+    snapshotProtocol:typeof snapshotJournalProtocol === "undefined" ? null : snapshotJournalProtocol}
+}
+function trustedCaptureBuild(senderBuild) {
+  return compatibleRuntimeBuild(runtimeBuildReport()) ? agreedCaptureBuild(senderBuild) : null
+}
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+  if (message==="edge-export-build" && (originatedHere(sender) ||
+      sender.id===chrome.runtime.id && sender.url===chrome.runtime.getURL("popup.html"))) {
+    reply(runtimeBuildReport()); return
+  }
   if ((message!=="retry-native-test" && message?.kind!=="prune-edge-journal" && message!=="edge-native-transient") || sender.id!==chrome.runtime.id ||
       sender.url!==chrome.runtime.getURL("popup.html")) return
   if (message==="edge-native-transient") { reply({code:journalTransportWarning || edgeSpool.transient()}); return }
@@ -124,17 +136,17 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   const {event,id}=message
   if (!/^[a-f0-9-]{36}$/.test(id) || !["http","ui","timing","schema","control","snapshot-error"].includes(event?.kind) ||
       JSON.stringify(event).length>65536) return
-  journalCommit({["event-"+id]:event},id,[event])
+  journalCommit({["event-"+id]:event},id,[event],trustedCaptureBuild(message.captureBuild))
     .then(result=>reply({ok:true,journalOk:true,nativeStatus:result?.status || "disabled"}),()=>reply({ok:false}))
   return true
 })
 const snapshotStore = createSnapshotStore({local:chrome.storage.local,session:chrome.storage.session,
-  tabKey:getTabKey,publish:journalCommit,tag:tagJournalEvent})
+  tabKey:getTabKey,publish:journalCommit,tag:(row,build=null)=>tagJournalEvent(row,build)})
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.kind !== "snapshots") return
   if (sender.id !== chrome.runtime.id || !Number.isInteger(sender.tab?.id) || sender.frameId !== 0 ||
       !sender.url?.startsWith("https://turbo-pvz.ozon.ru/")) return
-  snapshotStore.submit(message,{page:message.page,area:message.area,tabId:sender.tab.id})
+  snapshotStore.submit(message,{page:message.page,area:message.area,tabId:sender.tab.id,captureBuild:trustedCaptureBuild(message.captureBuild)})
     .then(result=>{scheduleSpool().catch(()=>{});reply(result)},()=>reply({ok:false,reason:"processing-error"}))
   return true
 })

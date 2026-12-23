@@ -1,5 +1,10 @@
 (() => {
   const tabKey = chrome.runtime.sendMessage("tab-key").catch(() => null)
+  // One handshake per document, not another marketplace request. If an old
+  // worker is still running, writing a private marker would leak it through
+  // an old exporter. Keep observations, but leave provenance unknown.
+  const confirmedBuild = chrome.runtime.sendMessage("edge-export-build")
+    .then(report=>compatibleRuntimeBuild(report) ? currentExtensionBuild() : null,()=>null)
   const page = crypto.randomUUID()
   let sequence = 0
   const box = document.createElement("div")
@@ -39,9 +44,9 @@
     tabKey.then(tab => {
       if (!tab) throw Error("Missing tab key")
       const id=crypto.randomUUID(), row={...event,tab}
-      return chrome.storage.local.get("edge-native-test-enabled").then(state=>{
-        if (state["edge-native-test-enabled"]!==true) return chrome.storage.local.set({["event-"+id]:tagJournalEvent(row)})
-        return chrome.runtime.sendMessage({kind:"diagnostic-event",event:row,id}).then(result=>{
+      return Promise.all([confirmedBuild,chrome.storage.local.get("edge-native-test-enabled")]).then(([captureBuild,state])=>{
+        if (state["edge-native-test-enabled"]!==true) return chrome.storage.local.set({["event-"+id]:tagJournalEvent(row,captureBuild)})
+        return chrome.runtime.sendMessage({kind:"diagnostic-event",event:row,id,captureBuild}).then(result=>{
           if (!result?.ok) throw Error("local_write_failed")
         })
       })
@@ -88,9 +93,10 @@
       if (!Number.isInteger(input.status) || input.status < 200 || input.status >= 300) return
       if (input.source === "orders" && area() !== "выдача") return
       if (input.source === "full-info" && input.signal !== "Entity/full-info") return
-      chrome.runtime.sendMessage({kind:"snapshots",source:input.source,rows:input.rows,
+      const message = {kind:"snapshots",source:input.source,rows:input.rows,
         detected:input.detected,rejected:input.rejected,reasons:input.reasons,
-        batchId:crypto.randomUUID(),area:area(),page}).then(result => {
+        batchId:crypto.randomUUID(),area:area(),page}
+      confirmedBuild.then(captureBuild=>chrome.runtime.sendMessage({...message,captureBuild})).then(result => {
           if (!result?.ok) record("Ошибка сохранения снимков", "snapshot-error",{
             reason:pvzReasons.includes(result?.reason) ? result.reason : "processing-error"})
         }).catch(()=>record("Ошибка сохранения снимков", "snapshot-error",{reason:"processing-error"}))

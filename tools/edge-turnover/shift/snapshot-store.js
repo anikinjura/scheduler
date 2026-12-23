@@ -1,3 +1,4 @@
+const snapshotJournalProtocol = 2 // carries capture provenance to journal writer
 // Bounded local-only queue. Retry identical keys so an uncertain write cannot duplicate data.
 function createSnapshotStore({local,session,tabKey,publish=null,tag=row=>row,clock=()=>new Date(),wait=ms=>new Promise(r=>setTimeout(r,ms))}) {
   let queue = Promise.resolve(), pending = 0
@@ -30,7 +31,7 @@ function createSnapshotStore({local,session,tabKey,publish=null,tag=row=>row,clo
       const newFailures = failed - (audit.failed || 0)
       if (newFailures) event.reasons[reason] = (event.reasons[reason] || 0) + newFailures
       // Session survives worker suspension; if local storage is full this is visible in exports.
-      try { await session.set({[key]:tag(event)}) } catch { /* caller shows a live storage error */ }
+      try { await session.set({[key]:tag(event,context.captureBuild)}) } catch { /* caller shows a live storage error */ }
       return {ok:false,reason}
     }
     if (pending >= 20) return failure("queue-limit")
@@ -73,7 +74,7 @@ function createSnapshotStore({local,session,tabKey,publish=null,tag=row=>row,clo
       try {
         const sent=await retry(attempt=>{
           audit.attempts = attempt
-          return publish ? publish(updates,input.batchId,Object.values(updates)) : local.set(updates)
+          return publish ? publish(updates,input.batchId,Object.values(updates),context.captureBuild) : local.set(updates)
         })
         try { await session.remove(key) } catch { /* local receipt takes precedence */ }
         return {ok:!audit.failed,journalOk:true,nativeStatus:sent?.status || "disabled",reason:audit.failed ? "daily-limit" : undefined}

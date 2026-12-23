@@ -1,3 +1,4 @@
+const dailyExportProtocol = 2 // versioned serializer and same-day repair
 const local = chrome.storage.local
 const dayMs = 86400000
 const moscow = time => new Date(time + 3 * 3600000).toISOString()
@@ -32,17 +33,26 @@ async function exportDays(now = Date.now()) {
         await local.set({[marker]:state, exportStatus:day + " · сохранено " + state.count})
       }
     }
-    if (state?.complete && day === today) continue
+    // A previous exporter (including a pre-stamp marker) may have left an
+    // invalid same-day file. Regenerate once with this loaded serializer.
+    if (state?.complete && day === today && state.exporterBuild === currentExtensionBuild()) continue
+    const superseded = state?.complete && state.exporterBuild !== currentExtensionBuild()
+    if (superseded && Number.isInteger(state.count) && events.length < state.count) {
+      // A manual cleanup may have removed journal rows. Preserve the earlier
+      // complete file; recover it explicitly rather than export a smaller copy.
+      await local.set({exportStatus:day + " · прежний файл сохранён: журнал неполный"})
+      continue
+    }
     if (state?.complete && state.hash === hash) {
       if (day <= cutoff) await removeShiftEvents([...rows.map(([key]) => key), marker])
       continue
     }
     const filename = "PVZ-Diagnostics/pvz-shift-" + day + ".json"
     const id = await chrome.downloads.download({
-      filename, saveAs:false, conflictAction:"overwrite",
+      filename, saveAs:false, conflictAction:superseded ? "uniquify" : "overwrite",
       url:"data:application/json;charset=utf-8," + encodeURIComponent(json)
     })
-    await local.set({[marker]:{id,hash,count:events.length}, exportStatus:day + " · скачивание"})
+    await local.set({[marker]:{id,hash,count:events.length,exporterBuild:currentExtensionBuild()}, exportStatus:day + " · скачивание"})
 
   }
 }

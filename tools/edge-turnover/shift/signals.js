@@ -94,13 +94,27 @@ async function removeShiftEvents(keys) {
 }
 
 const extensionBuildPattern = /^(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2,3}$/
-function currentExtensionBuild() {
+// Build stamp of the loaded code, not just the manifest on disk. Keep in
+// sync with manifest.json (regression checks this at release time).
+const loadedExtensionBuild = "0.11.1"
+function currentExtensionBuild() { return loadedExtensionBuild }
+function manifestExtensionBuild() {
   const build = chrome.runtime.getManifest?.().version
   return typeof build === "string" && extensionBuildPattern.test(build) ? build : null
 }
-function tagJournalEvent(row) {
+function compatibleRuntimeBuild(report) {
   const build = currentExtensionBuild()
-  return build ? {...row, _captureBuild:build} : row
+  return build === manifestExtensionBuild() && report?.loaded === build &&
+    report.manifest === build && report.dailyProtocol === 2 && report.snapshotProtocol === 2
+}
+function agreedCaptureBuild(senderBuild) {
+  // Old content scripts did not provide a stamp. A mixed producer/writer
+  // pair is unknown; never infer its version from today's manifest.
+  return senderBuild === loadedExtensionBuild ? loadedExtensionBuild : null
+}
+function tagJournalEvent(row, build = loadedExtensionBuild) {
+  const {_captureBuild, ...clean} = row
+  return build === loadedExtensionBuild ? {...clean, _captureBuild:build} : clean
 }
 function shiftExportDocument(journal, daily = {}) {
   const events = [], eventBuilds = []
@@ -110,5 +124,5 @@ function shiftExportDocument(journal, daily = {}) {
   }
   const exporterBuild = currentExtensionBuild()
   return {version:11,stats:shiftStats(events),...daily,events,
-    ...(exporterBuild ? {exporterBuild,eventBuilds} : {})}
+    exporterBuild,eventBuilds}
 }

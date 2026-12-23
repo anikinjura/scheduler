@@ -9,8 +9,8 @@ const data={
   "event-older":{kind:"control",at:"2026-12-21T18:00:00Z"},
   "event-current":{kind:"control",at:"2026-12-21T18:05:00Z",_captureBuild:build}
 }
-let blob, downloaded
-const chrome={runtime:{getManifest:()=>({version:build}),sendMessage:async()=>null},
+let blob, downloaded, worker={loaded:build,manifest:build,dailyProtocol:2,snapshotProtocol:2}
+const chrome={runtime:{getManifest:()=>({version:build}),sendMessage:async m=>m==="edge-export-build"?worker:null},
   storage:{local:{get:async()=>data}}}
 const document={
   getElementById(id){if(!nodes.has(id)) nodes.set(id,{style:{}});return nodes.get(id)},
@@ -22,6 +22,13 @@ const run=vm.runInNewContext(src("signals.js")+"\n"+src("popup.js")+"\nrefresh",
 await run()
 assert.match(nodes.get("build").textContent,new RegExp(build.replaceAll(".","\\.")))
 assert.match(nodes.get("capture").textContent,/За сегодня/)
+assert.doesNotMatch(nodes.get("build").textContent,/перезагрузите/)
+worker={loaded:build,manifest:build,dailyProtocol:null,snapshotProtocol:2}
+await run()
+assert.match(nodes.get("build").textContent,/перезагрузите/)
+worker=null
+await run()
+assert.match(nodes.get("build").textContent,/перезагрузите/)
 assert.doesNotMatch(nodes.get("capture").textContent,/0\.10\.1/)
 await nodes.get("save").onclick()
 assert.equal(downloaded,"pvz-shift-v11.json")

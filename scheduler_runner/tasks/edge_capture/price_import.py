@@ -20,8 +20,8 @@ class PriceFile:
     duplicates: int
 
 
-def price_file(raw, scope):
-    document,version,expected_day=export_document(raw)
+def price_file(raw, scope, *, recover_mixed_v11=False):
+    document,version,expected_day=export_document(raw,recover_mixed_v11=recover_mixed_v11)
     events=document["events"]
     require(type(events) is list and len(events)<=MAX_ROWS,"row_limit")
     saved={}
@@ -48,11 +48,11 @@ def price_file(raw, scope):
     return PriceFile(hashlib.sha256(raw).hexdigest(),tuple(saved.values()),duplicates)
 
 
-def read_price_file(path,scope):
+def read_price_file(path,scope, *, recover_mixed_v11=False):
     path=Path(path)
     require(stat.S_ISREG(path.lstat().st_mode),"invalid_file")
     with path.open("rb") as stream:
-        return price_file(stream.read(MAX_FILE+1),scope)
+        return price_file(stream.read(MAX_FILE+1),scope,recover_mixed_v11=recover_mixed_v11)
 
 
 def main():
@@ -60,8 +60,11 @@ def main():
     for name in ("agent","point","profile"):
         parser.add_argument("--"+name,required=True)
     sub=parser.add_subparsers(dest="action",required=True)
-    sub.add_parser("check").add_argument("export")
+    check=sub.add_parser("check")
+    check.add_argument("--recover-mixed-v11", action="store_true", help="Recover legacy mixed daily v11 locally")
+    check.add_argument("export")
     apply=sub.add_parser("apply")
+    apply.add_argument("--recover-mixed-v11", action="store_true", help="Recover legacy mixed daily v11 locally")
     apply.add_argument("--mode",required=True,choices=("test",))
     apply.add_argument("--db",required=True)
     apply.add_argument("--state-root",required=True)
@@ -70,7 +73,7 @@ def main():
     args=parser.parse_args()
     try:
         scope=Scope(args.agent,args.point,args.profile)
-        found=read_price_file(args.export,scope)
+        found=read_price_file(args.export,scope,recover_mixed_v11=args.recover_mixed_v11)
         if args.action=="check":
             counters=dict(exact=0,fractional=0,unknown=0)
             for item in found.observations:

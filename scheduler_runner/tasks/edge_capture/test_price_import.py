@@ -30,11 +30,13 @@ class PriceImportTests(unittest.TestCase):
         path.write_bytes(canonical(document))
         return path
 
-    def invoke(self,action,path,*,chunk=1):
+    def invoke(self,action,path,*,chunk=1,recover=False):
         command=[sys.executable,"-m","scheduler_runner.tasks.edge_capture.price_import","--agent",SCOPE.agent,
                  "--point",SCOPE.point,"--profile",SCOPE.profile,action]
         if action=="apply":
             command+=["--mode","test","--db",str(self.path),"--state-root",str(self.root),"--chunk-size",str(chunk)]
+        if recover:
+            command.append("--recover-mixed-v11")
         result=subprocess.run([*command,str(path)],capture_output=True,text=True,timeout=10)
         return result.returncode,json.loads(result.stdout)
 
@@ -48,6 +50,34 @@ class PriceImportTests(unittest.TestCase):
             source.write_bytes(canonical(updated))
             self.assertEqual(self.invoke("check", source), before)
             self.assertFalse(self.path.exists())
+
+    def test_mixed_daily_cli_replay(self):
+        path = self.root / "mixed.json"
+        from .test_mixed_v11 import FIXTURE
+        doc = json.loads(FIXTURE.read_bytes())
+        doc["events"][0]["_captureBuild"] = "0.11.0"
+        raw = canonical(doc)
+        path.write_bytes(raw)
+        self.assertEqual(self.invoke("check", path)[0], 2)
+        self.assertEqual(self.invoke("check", path, recover=True)[1]["observations"], 1)
+        self.assertFalse(self.path.exists())
+        self.v5()
+        self.assertEqual(self.cli("apply", "--recover-mixed-v11", path).returncode, 0)
+        self.assertEqual(self.cli("apply", "--recover-mixed-v11", path).returncode, 0)
+        self.assertEqual(self.invoke("apply", path, recover=True)[1]["inserted"], 1)
+        self.assertEqual(self.invoke("apply", path, recover=True)[1]["status"], "duplicate")
+        # A subsequently regenerated valid v11 has a different file digest,
+        # but must not duplicate the previously recovered domain observations.
+        doc["events"][0].pop("_captureBuild")
+        doc.update(exporterBuild="0.11.1", eventBuilds=["0.11.0", None, None])
+        corrected = self.root / "corrected.json"
+        corrected.write_bytes(canonical(doc))
+        self.assertEqual(self.cli("apply", corrected).returncode, 0)
+        self.assertEqual(self.invoke("apply", corrected)[1]["duplicates"], 1)
+        for table in ("edge_diagnostic", "edge_observation", "edge_capture_receipt", "edge_price_observation"):
+            self.assertEqual(self.sql("SELECT count(*) FROM " + table), [(1,)])
+        self.assertEqual(self.sql("SELECT count(*) FROM outbox"), [(0,)])
+        self.assertEqual(path.read_bytes(), raw)
 
     def test_check_dry_run_and_recover_legacy_then_enrich_live(self):
         raw=fixture()

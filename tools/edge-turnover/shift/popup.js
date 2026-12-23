@@ -42,7 +42,12 @@ async function refresh() {
   const today = new Date(Date.now()+10800000).toISOString().slice(0,10)
   const events = keys.map(k=>data[k]).filter(e=>new Date(Date.parse(e.at)+10800000).toISOString().startsWith(today))
   const count = kind => events.filter(e=>e.kind === kind).length
-  ui("build").textContent = "Сборка расширения: " + (currentExtensionBuild() || "не определена")
+  const workerBuild = await chrome.runtime.sendMessage("edge-export-build").catch(()=>null)
+  const build = currentExtensionBuild()
+  const aligned = compatibleRuntimeBuild(workerBuild)
+  ui("build").textContent = "Сборка расширения: " + build + (aligned ? "" :
+    " · разные версии/worker не подтверждён: перезагрузите расширение и вкладки")
+  ui("build").style.color = aligned ? "" : "#c62828"
   ui("coverage").textContent = "Сегодня (МСК) · HTTP " + count("http") + " · JSON " +
     events.filter(e=>e.kind==="schema" && e.result==="ok").length + " из " + count("schema") + " проверок · Снимков цен " + count("snapshot") + " · Ошибок снимков " + count("snapshot-error")
   const capture = shiftStats(events).capture

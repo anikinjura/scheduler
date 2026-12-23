@@ -243,7 +243,7 @@ def _normalize(doc, scope, source, batch_id, version, expected_day=None):
     return NormalizedBatch(scope,batch_id,source,tuple(unique.values()),len(doc["events"])-len(unique))
 
 
-def export_document(raw):
+def export_document(raw, *, recover_mixed_v11=False):
     doc = parse(raw,MAX_FILE)
     _shape(doc, {"version", "stats", "events"}, {"day", "timezone", "exporterBuild", "eventBuilds"})
     version = doc["version"]
@@ -265,11 +265,25 @@ def export_document(raw):
     if "day" in doc or "timezone" in doc:
         require(type(expected) is str and doc.get("timezone")=="Europe/Moscow" and
                 day_for(expected+"T00:00:00.000Z")==expected,"invalid_export_day")
+    if recover_mixed_v11:
+        require(version == 11 and expected is not None and
+                "exporterBuild" not in doc and "eventBuilds" not in doc,
+                "not_mixed_v11_export")
+        events = doc["events"]
+        require(type(events) is list and len(events) <= MAX_ROWS, "row_limit")
+        recovered = False
+        for event in events:
+            if type(event) is dict and "_captureBuild" in event:
+                require(type(event.get("kind")) is str and event["kind"] in KINDS and
+                        event["_captureBuild"] == "0.11.0", "invalid_recovery_build")
+                del event["_captureBuild"]
+                recovered = True
+        require(recovered, "not_mixed_v11_export")
     return doc,version,expected
 
 
-def from_export(raw, scope):
-    doc,version,expected=export_document(raw)
+def from_export(raw, scope, *, recover_mixed_v11=False):
+    doc,version,expected=export_document(raw, recover_mixed_v11=recover_mixed_v11)
     return _normalize(doc,scope,"file",hashlib.sha256(raw).hexdigest(),version,expected)
 
 
@@ -281,11 +295,11 @@ def from_live(raw, scope):
     return _normalize(doc,scope,"live",doc["batchId"],11)
 
 
-def read_export(path, scope):
+def read_export(path, scope, *, recover_mixed_v11=False):
     path = Path(path)
     require(stat.S_ISREG(path.lstat().st_mode),"invalid_file")
     with path.open("rb") as source:
-        return from_export(source.read(MAX_FILE+1),scope)
+        return from_export(source.read(MAX_FILE+1),scope,recover_mixed_v11=recover_mixed_v11)
 
 
 def summarize(batch):
