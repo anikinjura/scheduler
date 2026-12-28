@@ -14,7 +14,8 @@ sys.path.insert(0,str(ROOT))
 from scheduler_runner.tasks.cameras import camera_agent, camera_contract as contract
 from scheduler_runner.tasks.cameras.camera_sqlite_store import CameraStore
 from scheduler_runner.utils.delivery.sender import Sender, Policy
-from scheduler_runner.utils.delivery.amqp_transport import CameraAMQPTransport, open_loopback_amqp
+from scheduler_runner.utils.delivery.amqp_transport import open_loopback_amqp
+from scheduler_runner.tasks.cameras.camera_amqp_transport import CameraAMQPTransport
 
 POINT="PVZ-115"
 AGENT="pvz115-pilot-20261223"

@@ -1,4 +1,4 @@
-import json,sys,tempfile,unittest,uuid
+import hashlib,json,subprocess,sys,tempfile,unittest,uuid
 from datetime import datetime,timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,7 +11,8 @@ from scheduler_runner.tasks.cameras.camera_sqlite_store import CameraStore
 from scheduler_runner.tasks.reports.storage.kpi_sqlite_store import KPIStore,migrate_camera_schema
 from scheduler_runner.tasks.reports.kpi_contract import load_profile
 from scheduler_runner.utils.delivery.sender import Sender,Policy
-from scheduler_runner.utils.delivery.amqp_transport import CameraAMQPTransport
+from scheduler_runner.utils.delivery.amqp_transport import AMQPTransport
+from scheduler_runner.tasks.cameras.camera_amqp_transport import CameraAMQPTransport
 
 ANCHOR="a3a63cad-6863-4226-ab53-fcae671056eb"
 STAMP="2026-12-27T13:00:00.001Z"
@@ -155,5 +156,79 @@ class Tests(unittest.TestCase):
                            message_id="bad",revision=1,profile=cc.V1)
         self.assertEqual(tr(json.dumps({"messages":[w]}).encode(),timeout_ms=10000).status,400)
         self.assertEqual(len(self.fake.publishes),1)
+
+    SYNTHETIC={"schemaVersion":1,"stream":"cold_chain_state","messageId":"synthetic-1",
+               "entityKey":"pvz115","revision":1,"observedAt":STAMP,"temperatureC":4,"quality":"good"}
+    @staticmethod
+    def synthetic_bytes(w):
+        return json.dumps(w,sort_keys=True,separators=(",",":")).encode()
+    def generic(self,validate):
+        return AMQPTransport(host="127.0.0.1",port=15683,vhost="pvz-test",
+            exchange="pvz.telemetry",routing_key="camera.recording",user="pvz-test-sender",
+            password="secret",validator=validate,pika_module=self.fake)
+    def synthetic_validator(self,w):
+        if (set(w)!={"schemaVersion","stream","messageId","entityKey","revision","observedAt","temperatureC","quality"}
+                or w["stream"]!="cold_chain_state" or w["schemaVersion"]!=1):
+            raise ValueError("invalid synthetic envelope")
+        return self.synthetic_bytes(w),w["messageId"]
+    def test_generic_synthetic_stream_own_validator(self):
+        # Another synthetic observation type is published after its own explicit validation.
+        out=self.generic(self.synthetic_validator)(json.dumps({"messages":[self.SYNTHETIC]}).encode(),timeout_ms=10000)
+        self.assertEqual(out.status,200)
+        self.assertEqual(json.loads(out.body),{"receipts":[{"messageId":"synthetic-1","status":"accepted",
+            "receiptId":"rabbit-"+hashlib.sha256(self.synthetic_bytes(self.SYNTHETIC)).hexdigest()}]})
+        self.assertEqual(self.fake.connections,1);self.assertEqual(self.fake.confirms,1)
+        self.assertEqual(len(self.fake.publishes),1)
+        msg=self.fake.publishes[0]
+        self.assertEqual(msg["exchange"],"pvz.telemetry")
+        self.assertEqual(msg["routing_key"],"camera.recording")
+        self.assertTrue(msg["mandatory"])
+        self.assertEqual(msg["body"],self.synthetic_bytes(self.SYNTHETIC))
+        self.assertEqual(msg["properties"],{"user_id":"pvz-test-sender","content_type":"application/json",
+            "delivery_mode":2,"message_id":"synthetic-1"})
+    def test_generic_rejected_message_no_connection(self):
+        def reject(w): raise ValueError("rejected")
+        out=self.generic(reject)(json.dumps({"messages":[self.SYNTHETIC]}).encode(),timeout_ms=10000)
+        self.assertEqual(out.status,400)
+        self.assertEqual(self.fake.connections,0);self.assertEqual(self.fake.publishes,[]);self.assertEqual(self.fake.confirms,0)
+    def test_generic_malformed_batch_no_connection(self):
+        calls=[]
+        tr=self.generic(lambda w:calls.append(w))
+        self.assertEqual(tr(b'{"messages":[],"extra":1}',timeout_ms=10000).status,400)
+        self.assertEqual(tr(b'{"messages":['+self.synthetic_bytes(self.SYNTHETIC)+b',{}]}',timeout_ms=10000).status,400)
+        self.assertEqual(tr(b'{"messages":['+self.synthetic_bytes(self.SYNTHETIC)+b'}',timeout_ms=10000).status,400)
+        self.assertEqual(calls,[]);self.assertEqual(self.fake.connections,0)
+    def test_generic_requires_explicit_validator(self):
+        with self.assertRaises(ValueError):
+            AMQPTransport(host="127.0.0.1",port=15683,vhost="pvz-test",exchange="pvz.telemetry",
+                routing_key="camera.recording",user="pvz-test-sender",password="secret",validator=None,pika_module=self.fake)
+    def test_legacy_camera_import_is_lazy_compat(self):
+        # The historical import path must keep working and yield the same camera adapter.
+        import scheduler_runner.utils.delivery.amqp_transport as broker
+        self.assertNotIn("CameraAMQPTransport",vars(broker))
+        with self.assertRaises(AttributeError):getattr(broker,"MissingExport")
+        from scheduler_runner.utils.delivery.amqp_transport import CameraAMQPTransport as legacy
+        self.assertIs(legacy,CameraAMQPTransport)
+        store,w,_=self.ready()
+        tr=legacy(host="127.0.0.1",port=15683,vhost="pvz-test",exchange="pvz.telemetry",
+            routing_key="camera.recording",user="pvz-test-sender",password="secret",
+            expected_message=w,pika_module=self.fake)
+        out=Sender(store,tr,lambda:NOW,policy=Policy(limit=1,timeout_ms=15000,lease_ms=120000)).cycle()
+        self.assertEqual(out["acked"],1)
+        self.assertEqual(self.fake.publishes[0]["body"],cc.canonical_bytes(w))
+        self.assertEqual(self.fake.publishes[0]["properties"]["message_id"],w["messageId"])
+    def test_generic_import_has_no_eager_camera_dependency(self):
+        # Importing the broker module alone must not import camera modules or the adapter.
+        probe=("import sys;sys.path.insert(0,%r);"
+               "import scheduler_runner.utils.delivery.amqp_transport as m;"
+               "assert 'CameraAMQPTransport' not in vars(m);"
+               "assert not [k for k in sys.modules if '.cameras' in k];"
+               "print('generic-import-without-camera')") % str(ROOT)
+        done=subprocess.run([sys.executable,"-c",probe],cwd=str(ROOT),capture_output=True,text=True,timeout=120)
+        self.assertEqual((done.returncode,done.stdout.strip()),(0,"generic-import-without-camera"),done.stderr)
+    def test_camera_transport_rejects_foreign_stream_no_connection(self):
+        _,w,_=self.ready();tr=self.transport(w)
+        self.assertEqual(tr(json.dumps({"messages":[self.SYNTHETIC]}).encode(),timeout_ms=10000).status,400)
+        self.assertEqual(self.fake.connections,0);self.assertEqual(tr.last_message_id,None)
 
 if __name__=="__main__":unittest.main()
