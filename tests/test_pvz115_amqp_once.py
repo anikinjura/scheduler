@@ -191,6 +191,58 @@ class Tests(unittest.TestCase):
         out=self.generic(reject)(json.dumps({"messages":[self.SYNTHETIC]}).encode(),timeout_ms=10000)
         self.assertEqual(out.status,400)
         self.assertEqual(self.fake.connections,0);self.assertEqual(self.fake.publishes,[]);self.assertEqual(self.fake.confirms,0)
+    def assert_invalid_prepared(self, observation, payload, mid):
+        transport = self.generic(lambda _: (payload, mid))
+        response = transport(json.dumps({"messages": [observation]}).encode(), timeout_ms=10000)
+        self.assertEqual(response.status, 400)
+        self.assertIsNone(transport.last_message_id)
+        self.assertEqual(self.fake.connections, 0)
+        self.assertEqual(self.fake.confirms, 0)
+        self.assertEqual(self.fake.publishes, [])
+
+    def test_generic_invalid_prepared_json_no_connection(self):
+        for payload in (b'{', b'\xff', b'{"messageId":"synthetic-1","value":NaN}',
+                        b'{"messageId":"synthetic-1","messageId":"synthetic-1"}',
+                        b'{"messageId":"synthetic-1","value":{"x":1,"x":2}}'):
+            with self.subTest(payload=payload):
+                self.assert_invalid_prepared(self.SYNTHETIC, payload, "synthetic-1")
+
+    def test_generic_payload_id_mismatch_no_connection(self):
+        payload = self.synthetic_bytes(dict(self.SYNTHETIC, messageId="other-id"))
+        self.assert_invalid_prepared(self.SYNTHETIC, payload, "synthetic-1")
+
+    def test_generic_validator_id_mismatch_no_connection(self):
+        self.assert_invalid_prepared(self.SYNTHETIC, self.synthetic_bytes(self.SYNTHETIC), "other-id")
+
+    def test_generic_non_object_observation_or_payload_no_connection(self):
+        for observation in (None, [], "value", 1):
+            with self.subTest(observation=observation):
+                self.assert_invalid_prepared(observation, self.synthetic_bytes(self.SYNTHETIC), "synthetic-1")
+        for payload in (b'null', b'[]', b'"value"', b'1'):
+            with self.subTest(payload=payload):
+                self.assert_invalid_prepared(self.SYNTHETIC, payload, "synthetic-1")
+
+    def test_generic_missing_or_empty_ids_no_connection(self):
+        for field in ("observation", "payload", "validator"):
+            for value in (None, "", 1):
+                with self.subTest(field=field, value=value):
+                    observation = dict(self.SYNTHETIC)
+                    prepared = dict(self.SYNTHETIC)
+                    mid = "synthetic-1"
+                    if field == "observation":
+                        observation["messageId"] = value
+                    elif field == "payload":
+                        prepared["messageId"] = value
+                    else:
+                        mid = value
+                    self.assert_invalid_prepared(observation, self.synthetic_bytes(prepared), mid)
+        for field in ("observation", "payload"):
+            with self.subTest(missing=field):
+                observation = dict(self.SYNTHETIC)
+                prepared = dict(self.SYNTHETIC)
+                del (observation if field == "observation" else prepared)["messageId"]
+                self.assert_invalid_prepared(observation, self.synthetic_bytes(prepared), "synthetic-1")
+
     def test_generic_malformed_batch_no_connection(self):
         calls=[]
         tr=self.generic(lambda w:calls.append(w))

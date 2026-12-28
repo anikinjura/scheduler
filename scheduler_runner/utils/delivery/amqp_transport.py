@@ -14,6 +14,10 @@ def _pairs(items):
     return result
 
 
+def _invalid_constant(value):
+    raise ValueError("invalid JSON constant")
+
+
 def open_loopback_amqp(pika, *, host, port, vhost, user, password, timeout_ms):
     if host != "127.0.0.1" or not 1 <= port <= 65535:
         raise ValueError("AMQP through authenticated loopback tunnel required")
@@ -59,11 +63,18 @@ class AMQPTransport:
         self.last_message_id = None
         try:
             batch = json.loads(body.decode("utf-8"), object_pairs_hook=_pairs)
-            if set(batch) != {"messages"} or type(batch["messages"]) is not list or len(batch["messages"]) != 1:
+            if type(batch) is not dict or set(batch) != {"messages"} or type(batch["messages"]) is not list or len(batch["messages"]) != 1:
+                return Response(400)
+            observation = batch["messages"][0]
+            if type(observation) is not dict:
                 return Response(400)
             # Domain validation always completes before any broker connection is opened.
-            payload, mid = self.validator(batch["messages"][0])
-            if type(payload) is not bytes or not isinstance(mid, str):
+            payload, mid = self.validator(observation)
+            if type(payload) is not bytes or not isinstance(mid, str) or not mid:
+                return Response(400)
+            prepared = json.loads(payload.decode("utf-8"), object_pairs_hook=_pairs,
+                                  parse_constant=_invalid_constant)
+            if type(prepared) is not dict or observation.get("messageId") != mid or prepared.get("messageId") != mid:
                 return Response(400)
             self.last_message_id = mid
         except (ValueError, TypeError, KeyError, UnicodeError, RecursionError):
