@@ -1,18 +1,16 @@
 """One logical Edge adapter on the agent's marked SQLite; no Edge outbox in v3."""
 from contextlib import closing
-from itertools import zip_longest
 import hashlib
 import json
-import os
 from pathlib import Path
-import sqlite3
 import time
 from uuid import uuid4
 
 from .ingress import NormalizedBatch, Scope, Rejected, canonical
 from .price_model import PriceObservation
 from ..reports.storage.kpi_sqlite_store import KPIStore
-from ...agent.storage.sqlite_checks import check_integrity, safe_path
+from ...agent.storage.sqlite_backup import backup_and_verify
+from ...agent.storage.sqlite_checks import check_integrity
 
 TABLES = {"snapshot":"edge_observation", "diagnostic":"edge_diagnostic", "snapshot-batch":"edge_capture_receipt"}
 _DDL = (
@@ -70,26 +68,17 @@ def migrate(agent: KPIStore, scope: Scope, backup_path, *, target_version=3):
         if version>=3:
             _edge_binding(db,scope)
         check_integrity(db)
-        for suffix in ("","-wal","-shm","-journal"):
-            _require(not safe_path(backup.with_name(backup.name+suffix),missing_ok=True),"backup_exists")
-        fd=os.open(backup,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-        os.close(fd)
-        # Second read connection snapshots committed DB under the RESERVED lock.
-        with closing(agent._connect(read_only=True)) as reader, closing(sqlite3.connect(backup)) as target:
-            reader.backup(target)
-            with closing(sqlite3.connect(":memory:")) as restored:
-                target.backup(restored)
-                check_integrity(restored)
-                _require(agent._verify(restored)==version,"backup_invalid_version")
-                names=("binding","facts","latest","profiles","camera_facts","camera_latest","camera_profiles","outbox")
-                if version>=3:
-                    names+=("edge_binding","edge_ingress_receipt","edge_file_progress",*TABLES.values())
-                if version>=4:
-                    names+=("edge_live_keys","edge_wire_profiles","edge_summaries")
-                for name in names:
-                    sql=f"SELECT * FROM {name} ORDER BY rowid"
-                    pairs=zip_longest(db.execute(sql),restored.execute(sql),fillvalue=())
-                    _require(all(tuple(left)==tuple(right) for left,right in pairs),"backup_data_mismatch")
+        names=("binding","facts","latest","profiles","camera_facts","camera_latest","camera_profiles","outbox")
+        if version>=3:
+            names+=("edge_binding","edge_ingress_receipt","edge_file_progress",*TABLES.values())
+        if version>=4:
+            names+=("edge_live_keys","edge_wire_profiles","edge_summaries")
+        # The helper's second, read-only connection snapshots the committed DB
+        # under the RESERVED lock this writer is holding.
+        backup_and_verify(backup,db,reader=lambda: agent._connect(read_only=True),
+                          expected_version=version,read_version=agent._verify,tables=names,
+                          error=Rejected,exists_code="backup_exists",
+                          version_code="backup_invalid_version",data_code="backup_data_mismatch")
         if target_version==3:
             for sql in _DDL:
                 db.execute(sql)

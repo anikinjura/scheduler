@@ -1,7 +1,6 @@
 """One local SQLite database for daily KPI; trusted, dedicated local directory."""
 from contextlib import contextmanager, closing
 from dataclasses import dataclass
-from itertools import zip_longest
 import os
 from pathlib import Path
 import re
@@ -9,6 +8,7 @@ import sqlite3
 from time import time_ns
 from uuid import uuid4
 from ....agent.storage import outbox as queue
+from ....agent.storage.sqlite_backup import backup_and_verify
 from ....agent.storage.sqlite_checks import (
     StoreError,
     absolute_path as _absolute,
@@ -60,6 +60,7 @@ _DDL = (
 
 _KPI = "pvz_daily_kpi"
 _CAMERA = "technical_state"
+_BACKUP_TABLES = ("binding", "profiles", "facts", "latest", "outbox")
 _KPI_COLUMNS = ("message_id,pvz,day,revision,schema_version,payload,queued_at_ms,retry_at_ms,"
                 "attempts,state,lease_token,lease_until_ms,receipt_id,acked_at_ms,last_error_code")
 _V2_CAMERA = (
@@ -412,25 +413,14 @@ def migrate_camera_schema(store, backup_path):
             _check_integrity(db)
             return False
         _check_integrity(db)
-        for suffix in ("", "-wal", "-shm", "-journal"):
-            if _safe_path(backup.with_name(backup.name + suffix), missing_ok=True):
-                raise StoreError("backup_already_exists")
-        fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        os.close(fd)
-        # A separate read connection snapshots the last commit while the writer
-        # keeps its RESERVED lock, excluding intervening writes.
-        with closing(store._connect(read_only=True)) as source, closing(sqlite3.connect(backup)) as target:
-            source.backup(target)
-            with closing(sqlite3.connect(":memory:")) as restored:
-                target.backup(restored)
-                _check_integrity(restored)
-                if store._verify(restored) != 1:
-                    raise StoreError("backup_verification_failed")
-                if any(tuple(row) != tuple(mirror) for name in ("binding","profiles","facts","latest","outbox")
-                       for row, mirror in zip_longest(
-                           db.execute(f"SELECT * FROM {name} ORDER BY rowid"),
-                           restored.execute(f"SELECT * FROM {name} ORDER BY rowid"), fillvalue=())):
-                    raise StoreError("backup_verification_failed")
+        # The helper's separate read connection snapshots the last commit while
+        # this writer keeps its RESERVED lock, excluding intervening writes.
+        backup_and_verify(backup, db, reader=lambda: store._connect(read_only=True),
+                          expected_version=1, read_version=store._verify,
+                          tables=_BACKUP_TABLES, error=StoreError,
+                          exists_code="backup_already_exists",
+                          version_code="backup_verification_failed",
+                          data_code="backup_verification_failed")
         _replace_outbox(db)
         _check_integrity(db)
         db.execute("PRAGMA user_version=2")
