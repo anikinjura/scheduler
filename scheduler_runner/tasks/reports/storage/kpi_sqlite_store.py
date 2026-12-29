@@ -6,10 +6,15 @@ import os
 from pathlib import Path
 import re
 import sqlite3
-import stat
 from time import time_ns
 from uuid import uuid4
 from ....agent.storage import outbox as queue
+from ....agent.storage.sqlite_checks import (
+    StoreError,
+    absolute_path as _absolute,
+    check_integrity as _check_integrity,
+    safe_path as _safe_path,
+)
 from ....utils.delivery.pause import save_pause
 
 from scheduler_runner.agent.identity import Installation
@@ -134,10 +139,6 @@ _V4_INDEXES = (*_V2_INDEXES[:2],
 )
 
 
-class StoreError(ValueError):
-    """Fixed diagnostic code."""
-
-
 @dataclass(frozen=True)
 class RecordResult:
     status: str
@@ -148,27 +149,6 @@ class RecordResult:
 def _integer(value, minimum=0, maximum=_MAX_INT):
     if type(value) is not int or not minimum <= value <= maximum:
         raise StoreError("invalid_integer")
-
-
-def _safe_path(path, *, directory=False, missing_ok=False):
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        if missing_ok:
-            return False
-        raise StoreError("missing_storage_path") from None
-    if (getattr(info, "st_file_attributes", 0) & 0x400 or
-            not (stat.S_ISDIR(info.st_mode) if directory else
-                 stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
-        raise StoreError("unsafe_storage_path")
-    return True
-
-
-def _absolute(path):
-    value = Path(path)
-    if not value.is_absolute() or ".." in value.parts:
-        raise StoreError("storage_path_not_explicit")
-    return value
 
 
 class KPIStore:
@@ -413,12 +393,6 @@ class KPIStore:
             layout = queue.Layout.KPI_STREAM if values else queue.Layout.KPI_LEGACY
             return queue.settle(db,layout,values,message_id,lease_token,outcome,now_ms,
                                 receipt_id=receipt_id,retry_at_ms=retry_at_ms,error_code=error_code)
-
-
-def _check_integrity(db):
-    if (db.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or
-            db.execute("PRAGMA foreign_key_check").fetchone() is not None):
-        raise StoreError("sqlite_integrity_failure")
 
 
 def migrate_camera_schema(store, backup_path):

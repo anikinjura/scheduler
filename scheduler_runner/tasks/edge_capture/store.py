@@ -11,7 +11,8 @@ from uuid import uuid4
 
 from .ingress import NormalizedBatch, Scope, Rejected, canonical
 from .price_model import PriceObservation
-from ..reports.storage.kpi_sqlite_store import KPIStore, _check_integrity, _safe_path
+from ..reports.storage.kpi_sqlite_store import KPIStore
+from ...agent.storage.sqlite_checks import check_integrity, safe_path
 
 TABLES = {"snapshot":"edge_observation", "diagnostic":"edge_diagnostic", "snapshot-batch":"edge_capture_receipt"}
 _DDL = (
@@ -63,14 +64,14 @@ def migrate(agent: KPIStore, scope: Scope, backup_path, *, target_version=3):
         version=agent._verify(db)
         if version>=target_version:
             _edge_binding(db,scope)
-            _check_integrity(db)
+            check_integrity(db)
             return False
         _require(version==target_version-1,f"edge_requires_v{target_version-1}")
         if version>=3:
             _edge_binding(db,scope)
-        _check_integrity(db)
+        check_integrity(db)
         for suffix in ("","-wal","-shm","-journal"):
-            _require(not _safe_path(backup.with_name(backup.name+suffix),missing_ok=True),"backup_exists")
+            _require(not safe_path(backup.with_name(backup.name+suffix),missing_ok=True),"backup_exists")
         fd=os.open(backup,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
         os.close(fd)
         # Second read connection snapshots committed DB under the RESERVED lock.
@@ -78,7 +79,7 @@ def migrate(agent: KPIStore, scope: Scope, backup_path, *, target_version=3):
             reader.backup(target)
             with closing(sqlite3.connect(":memory:")) as restored:
                 target.backup(restored)
-                _check_integrity(restored)
+                check_integrity(restored)
                 _require(agent._verify(restored)==version,"backup_invalid_version")
                 names=("binding","facts","latest","profiles","camera_facts","camera_latest","camera_profiles","outbox")
                 if version>=3:
@@ -99,7 +100,7 @@ def migrate(agent: KPIStore, scope: Scope, backup_path, *, target_version=3):
         else:
             for sql in _PRICE_DDL:
                 db.execute(sql)
-        _check_integrity(db)
+        check_integrity(db)
         db.execute(f"PRAGMA user_version={target_version}")
         return True
 
