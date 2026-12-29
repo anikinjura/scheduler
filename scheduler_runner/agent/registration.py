@@ -9,46 +9,15 @@ from configparser import ConfigParser, Error as ParserError
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 import hashlib
-import json
 import os
 from pathlib import Path
 import re
 
 DEFAULT_CONFIG_PATH = r"C:\tools\pvz_config.ini"
-MAX_VERSION = 2**53 - 1
-CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
-TEST_DURATION = timedelta(hours=24)
-CAMERA_METRIC = "cameraRecordingFresh"
-CAMERA_SOURCES = frozenset({"local_archive", "cloud_archive"})
-EDGE_SOURCES = ("orders", "full-info")
-PLACEHOLDERS = frozenset({"unknown", "не_настроен", "не настроен"})
-
-ROOT_FIELDS = frozenset({
-    "agentCode", "configRevision", "exchange", "expiresAt", "grants",
-    "installationId", "issuedAt", "localPvzId", "mode", "pickupPointCode",
-    "registrationId", "schemaVersion", "state", "timezone", "vhost",
-})
-GRANT_FIELDS = frozenset({
-    "collect", "publisher", "routingKey", "schemaVersion", "scope",
-    "secretVersion", "send", "stream",
-})
-CAMERA_SCOPE = frozenset({
-    "agentCode", "deviceCode", "metricCode", "pickupPointCode", "source",
-})
-HEALTH_SCOPE = frozenset({"agentCode", "deviceCode", "pickupPointCode"})
-EDGE_SCOPE = frozenset({"agentCode", "pickupPointCode", "sources"})
-ROUTES = {
-    "technical_state": ("camera.recording", CAMERA_SCOPE),
-    "windows_health": ("health.snapshot", HEALTH_SCOPE),
-    "edge_capture_diagnostics": ("edge.capture.daily", EDGE_SCOPE),
-}
-STAMP = re.compile(r"(?a)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+from .profile_contract import (MAX_VERSION, CODE, TEST_DURATION, CAMERA_SOURCES,
+                               PLACEHOLDERS, ProfileError, ROUTES, _code, _local_name,
+                               _fail, _timestamp, parse_profile, encode_profile)
 SHA256 = re.compile(r"[0-9a-f]{64}")
-
-
-class ProfileError(ValueError):
-    """Fixed preflight rejection; the message is a code, never a value."""
-
 
 @dataclass(frozen=True)
 class LocalConfig:
@@ -82,114 +51,9 @@ class VerifiedProfile:
     streams: tuple  # Informational only. Each grant has separate collect/send permissions.
 
 
-def _fail(code="invalid_agent_profile"):
-    raise ProfileError(code)
-
-
-def _version(value):
-    if type(value) is not int or not 1 <= value <= MAX_VERSION:
-        _fail()
-    return value
-
-
-def _code(value, code="invalid_agent_profile"):
-    if type(value) is not str or not CODE.fullmatch(value) or value.casefold() in PLACEHOLDERS:
-        _fail(code)
-    return value
-
-
-def _local_name(value, code="invalid_agent_profile"):
-    if (type(value) is not str or not value or len(value) > 128
-            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
-        _fail(code)
-    return value
-
-
-def _object(value, fields):
-    if type(value) is not dict or set(value) != fields:
-        _fail()
-    return value
-
-
-def _timestamp(value):
-    if type(value) is not str or not STAMP.fullmatch(value):
-        _fail()
-    try:
-        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=timezone.utc)
-    except ValueError:
-        raise ProfileError("invalid_agent_profile") from None
-
-
-def _pairs(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            _fail()
-        result[key] = value
-    return result
-
-
-def _constant(_value):
-    _fail()
-
-
-def _parse(raw):
-    if raw.startswith(b"\xef\xbb\xbf"):
-        _fail()
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        raise ProfileError("invalid_agent_profile") from None
-    try:
-        return json.loads(text, object_pairs_hook=_pairs,
-                          parse_constant=_constant, parse_float=_constant)
-    except ProfileError:
-        raise
-    except (ValueError, RecursionError):
-        raise ProfileError("invalid_agent_profile") from None
-
-
-def _scope(stream, scope, agent_code, pickup_point_code, binding):
-    if (scope["agentCode"] != agent_code
-            or scope["pickupPointCode"] != pickup_point_code):
-        _fail()
-    if stream == "technical_state":
-        device = _code(scope["deviceCode"])
-        if scope["metricCode"] != CAMERA_METRIC:
-            _fail()
-        source = scope["source"]
-        if type(source) is not str or source not in CAMERA_SOURCES:
-            _fail()
-        if (device, source) not in binding.cameras:
-            _fail()
-        return (stream, device, source)
-    if stream == "windows_health":
-        device = _code(scope["deviceCode"])
-        if binding.health_device is None or device != binding.health_device:
-            _fail()
-        return (stream, device)
-    sources = scope["sources"]
-    if (not binding.edge or type(sources) is not list or len(sources) != 2
-            or not all(source in sources for source in EDGE_SOURCES)):
-        _fail()
-    return (stream,)
-
-
-def _validate_profile(value, binding, refs):
-    profile = _object(value, ROOT_FIELDS)
-    for field in ("agentCode", "pickupPointCode", "installationId",
-                  "registrationId", "vhost", "exchange"):
-        _code(profile[field])
-    _local_name(profile["localPvzId"])
-    if _version(profile["schemaVersion"]) != 1:
-        _fail()
-    _version(profile["configRevision"])
-    if profile["mode"] not in ("test", "production"):
-        _fail()
-    if profile["state"] != "active" or profile["timezone"] != binding.timezone:
-        _fail()
-    if (profile["installationId"] != binding.installation_id
+def _validate_profile(profile, binding, refs):
+    if (profile["state"] != "active" or profile["timezone"] != binding.timezone
+            or profile["installationId"] != binding.installation_id
             or profile["registrationId"] != binding.registration_id
             or profile["mode"] != binding.mode
             or profile["agentCode"] != binding.agent_code
@@ -197,40 +61,19 @@ def _validate_profile(value, binding, refs):
             or profile["vhost"] != binding.vhost
             or profile["exchange"] != binding.exchange):
         _fail()
-    grants = profile["grants"]
-    if type(grants) is not list:
-        _fail()
-    agent_code, pickup_point_code = (profile["agentCode"],
-                                     profile["pickupPointCode"])
-    by_stream = {}
-    scopes = set()
     enabled = []
-    for grant in grants:
-        item = _object(grant, GRANT_FIELDS)
-        stream = item["stream"]
-        if type(stream) is not str or stream not in ROUTES:
+    for grant in profile["grants"]:
+        stream, scope = grant["stream"], grant["scope"]
+        if stream == "technical_state" and (scope["deviceCode"], scope["source"]) not in binding.cameras:
             _fail()
-        if item["routingKey"] != ROUTES[stream][0]:
+        if stream == "windows_health" and scope["deviceCode"] != binding.health_device:
             _fail()
-        if _version(item["schemaVersion"]) != 1:
+        if stream == "edge_capture_diagnostics" and not binding.edge:
             _fail()
-        _code(item["publisher"])
-        if type(item["collect"]) is not bool or type(item["send"]) is not bool:
+        if (stream, grant["publisher"], grant["secretVersion"]) not in refs:
             _fail()
-        version = _version(item["secretVersion"])
-        scope = _object(item["scope"], ROUTES[stream][1])
-        identity = _scope(stream, scope, agent_code, pickup_point_code,
-                          binding)
-        if identity in scopes:
-            _fail()
-        scopes.add(identity)
-        ref = (item["publisher"], version)
-        if (stream, *ref) not in refs or by_stream.setdefault(stream, ref) != ref:
-            _fail()
-        if (item["collect"] or item["send"]) and stream not in enabled:
+        if (grant["collect"] or grant["send"]) and stream not in enabled:
             enabled.append(stream)
-    if len({publisher for publisher, _ in by_stream.values()}) != len(by_stream):
-        _fail()
     return enabled
 
 
@@ -376,7 +219,7 @@ def load_profile(path, binding, refs, now, *, previous_revision=None,
         raw = Path(path).read_bytes()
     except (OSError, TypeError, ValueError):
         raise ProfileError("invalid_agent_profile") from None
-    profile = _parse(raw)
+    profile = parse_profile(raw)
     enabled = _validate_profile(profile, binding, refs)
     local = read_local_config(environ)
     if (profile["mode"] != local.mode
@@ -385,8 +228,7 @@ def load_profile(path, binding, refs, now, *, previous_revision=None,
                 and profile["agentCode"] != local.agent_code)):
         _fail()
     _validity(profile, now)
-    canonical = json.dumps(profile, ensure_ascii=False, sort_keys=True,
-                           separators=(",", ":"), allow_nan=False).encode("utf-8")
+    canonical = encode_profile(profile)
     digest = hashlib.sha256(canonical).hexdigest()
     revision = profile["configRevision"]
     _revision(revision, digest, previous_revision, previous_sha256,
