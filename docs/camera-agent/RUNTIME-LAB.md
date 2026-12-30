@@ -102,6 +102,7 @@ AGENT_CODE=lab-agent-a
 installation_id=inst-lab-a-0001
 registration_id=reg-lab-a-0001
 point=LAB-001
+vhost=dot-register-lab-v1
 device=lab001-unv-001
 camera_id=unv1
 uid=fixture
@@ -112,7 +113,11 @@ sha256=<канонический SHA-256 принятого профиля>
 port=15683
 ```
 
-Профиль должен содержать ровно одно разрешение technical_state для local_archive, cameraRecordingFresh, camera.recording и указанной камеры. Зона Europe/Moscow, vhost pvz-test, exchange pvz.telemetry. Используйте уже разрешённый локальный туннель. Для примера путь к архиву равен `archives/unv_camera/fixture/YYYYMMDD/HH` по Москве.
+Профиль должен содержать ровно одно разрешение technical_state для local_archive, cameraRecordingFresh, camera.recording и указанной камеры. Зона Europe/Moscow, exchange pvz.telemetry. Обязательное поле `vhost` задайте в секции `[CAMERA_AMQP]` по доверенным данным установки. Оно должно точно совпадать с профилем. Значения по умолчанию нет.
+
+В SQLite поле `installation_home.point` должно совпадать с локальным `PVZ_ID` и `localPvzId` профиля (здесь `Точка-001`). При отсутствии привязки запуск запрещён. Внешний код `point` проверяется по `pickupPointCode` профиля и передаётся в сообщении (здесь `LAB-001`).
+
+Используйте уже разрешённый локальный туннель. Для примера путь к архиву равен `archives/unv_camera/fixture/YYYYMMDD/HH` по Москве.
 
 ```powershell
 $ini = Join-Path $env:TEMP 'camera-lab\pvz_config.ini'

@@ -48,7 +48,7 @@ class RegisteredCamera(unittest.TestCase):
         bucket.mkdir(parents=True)
         (bucket/"event.jpg").touch()
         writer = KPIStore(self.db, state_root=self.root, mode="test", agent_code="lab-agent-a",
-                          home_point="LAB-001", profile=load_profile(ROOT/"docs/kpi-agent/contracts/profile-v1.json"))
+                          home_point="Точка-001", profile=load_profile(ROOT/"docs/kpi-agent/contracts/profile-v1.json"))
         migrate_camera_schema(writer, self.root/"v1.sqlite")
         broker = patch.object(pika, "BlockingConnection")
         self.connect = broker.start()
@@ -66,6 +66,7 @@ AGENT_CODE=lab-agent-a
 installation_id=inst-lab-a-0001
 registration_id=reg-lab-a-0001
 point=LAB-001
+vhost=pvz-test
 device=lab001-unv-001
 camera_id=unv1
 uid=fixture
@@ -94,6 +95,7 @@ port=15683
         state, attempts, saved, body = self.row()
         self.assertEqual((state, attempts, saved), ("pending", 0, mid))
         self.assertTrue(json.loads(body)["value"])
+        self.assertEqual(json.loads(body)["pickupPointCode"], "LAB-001")
         self.assertEqual(self.invoke("send")["acked"], 1)
         self.assertEqual(self.row(), ("acked", 1, mid, body))
         self.assertEqual(self.invoke("send")["claimed"], 0)
@@ -107,6 +109,43 @@ port=15683
                          (self.grant["publisher"], mid, 2, "application/json"))
         params = self.connect.call_args.args[0]
         self.assertEqual((params.host, params.port, params.virtual_host), ("127.0.0.1", 15683, "pvz-test"))
+
+    def test_explicit_lab_vhost_and_external_point(self):
+        self.profile["vhost"] = "dot-register-lab-v1"
+        self.configure()
+        self.ini.write_text(self.ini.read_text(encoding="utf-8").replace(
+            "vhost=pvz-test", "vhost=dot-register-lab-v1"), encoding="utf-8")
+        self.invoke("collect")
+        self.assertEqual(self.invoke("send")["acked"], 1)
+        self.assertEqual(self.connect.call_args.args[0].virtual_host, "dot-register-lab-v1")
+        self.assertEqual(json.loads(self.row()[3])["pickupPointCode"], "LAB-001")
+
+    def test_missing_or_wrong_vhost_never_claims(self):
+        self.invoke("collect")
+        before = self.row()
+        original = self.ini.read_text(encoding="utf-8")
+        for replacement in ("", "vhost=dot-register-lab-v1"):
+            with self.subTest(setting=replacement):
+                self.ini.write_text(original.replace("vhost=pvz-test", replacement), encoding="utf-8")
+                self.invoke("collect", 2)
+                self.invoke("send", 2)
+                self.assertEqual(self.row(), before)
+        self.connect.assert_not_called()
+
+    def test_foreign_external_or_missing_home_never_claims(self):
+        self.invoke("collect")
+        before = self.row()
+        for home in ("Точка-002", "LAB-001", None):
+            with self.subTest(home=home):
+                with closing(sqlite3.connect(self.db)) as db, db:
+                    if home is None:
+                        db.execute("DROP TABLE installation_home")
+                    else:
+                        db.execute("UPDATE installation_home SET point=?", (home,))
+                self.invoke("collect", 2)
+                self.invoke("send", 2)
+                self.assertEqual(self.row(), before)
+        self.connect.assert_not_called()
 
     def test_scope_and_production_denied_before_capture(self):
         self.grant["scope"]["deviceCode"] = "other"

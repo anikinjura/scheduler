@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import time
 
+from ...agent.identity import Installation
 from ...agent.registration import LocalBinding, load_profile, local_identity
 from ...agent.storage.sqlite_checks import safe_path
 from ...utils.delivery.sender import Policy, Response, Sender
@@ -32,7 +33,7 @@ def _authorize(ini, operation):
     cfg = config._sections["CAMERA_AMQP"]
     device = cfg["device"]
     binding = LocalBinding(cfg["installation_id"], cfg["registration_id"], site.mode,
-                           site.agent_code, cfg["point"], "pvz-test", "pvz.telemetry",
+                           site.agent_code, cfg["point"], cfg["vhost"], "pvz.telemetry",
                            cameras=frozenset({(device, "local_archive")}))
     refs = {(contract.STREAM, cfg["publisher"], int(cfg["secret_version"]))}
     path = ini.with_name("registration.json")
@@ -72,11 +73,12 @@ def run(ini, operation):
     scope = grant["scope"]
     store = CameraStore(db, state_root=root, mode="test", agent_code=scope["agentCode"],
                         profile=contract.V1, refresh_ms=3600000)
+    # SharedSQLiteStore verifies this local binding again under each write lock.
+    # The external pickupPointCode belongs to the grant and the wire message.
+    store.installation = Installation(profile["mode"], profile["agentCode"], profile["localPvzId"])
     assignment = tuple(scope[key] for key in contract.SCOPE)
     with closing(store._connect(read_only=True)) as conn:
         store._verify(conn)
-        if store._home(conn) not in (None, scope["pickupPointCode"]):
-            raise ValueError("wrong home point")
         # A camera claim is stream-wide. Reject a mixed backlog before taking any lease.
         if operation == "send" and conn.execute(
                 "SELECT 1 FROM outbox WHERE stream=? AND state IN ('pending','leased') "
