@@ -21,3 +21,4 @@ certifi==2025.6.15
 colorama==0.4.6
 packaging==25.0
 setuptools==80.9.0
+pika==1.4.4

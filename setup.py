@@ -14,11 +14,7 @@ setuptools.setup(
             "config",             # сама папка config/
         ]
     ),
-    install_requires=[
-        # автоматически подтянется из requirements.txt
-        # "requests>=2.28.0",
-        # "python-telegram-bot>=20.0",
-    ],
+    install_requires=["pika==1.4.4"],
     entry_points={
         "console_scripts": [
             # позволит запускать через `scheduler-run = scheduler_runner.runner:main`

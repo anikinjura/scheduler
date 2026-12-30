@@ -135,11 +135,23 @@ def _parser():
         sub = subs.add_parser(action)
         for arg in ("ini", "manifest", "state-root", "db", extra):
             sub.add_argument("--" + arg, required=True)
+    registered = subs.add_parser("registered", help="one registered test camera, existing SQLite")
+    registered.add_argument("operation", choices=("collect", "send"))
+    registered.add_argument("--ini", required=True, type=Path)
     return parser
 
 
 def main(argv=None):
     args = _parser().parse_args(argv)
+    if args.action == "registered":
+        from .registered_camera import run
+        try:
+            result = run(args.ini, args.operation)
+        except (ValueError, KeyError, OSError, INIError, sqlite3.Error, ImportError, RuntimeError):
+            _emit("rejected", reason="registered_camera_unavailable")
+            return 2
+        _emit("collected" if args.operation == "collect" else "cycle", **result)
+        return int(bool(result.get("paused") or result.get("pending") or result.get("stale_settlement")))
     inputs = (args.ini, args.manifest, args.profile if args.action == "collect" else args.route)
     try:
         if any(not Path(p).is_absolute() for p in inputs):
