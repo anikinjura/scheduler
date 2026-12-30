@@ -57,8 +57,8 @@ def _code(value, code="invalid_agent_profile"):
 
 def _local_name(value, code="invalid_agent_profile"):
     if (type(value) is not str or not value or len(value) > 128
-            or not value.isprintable() or not value.strip()
-            or value.strip().casefold() in PLACEHOLDERS):
+            or not value.isprintable() or value != value.strip()
+            or value.casefold() in PLACEHOLDERS):
         _fail(code)
     return value
 

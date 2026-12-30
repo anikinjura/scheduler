@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scheduler_runner.agent import registration
+from scheduler_runner.agent import profile_contract, registration
 
 REFERENCE_SHA = "e175a7c3417cc05c0a74d073ae8ec45de1ef3167328e192f9d1b7d919bf83cdd"
 NOW = datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc)
@@ -409,6 +409,14 @@ class GrantTests(Base):
 
 
 class MalformedTests(Base):
+    def test_local_pvz_id_rejects_outer_spaces_before_ini_comparison(self):
+        for name in (" Точка-001", "Точка-001 ", " Точка-001 "):
+            with self.subTest(name=name):
+                profile = self.variant()
+                profile["localPvzId"] = name
+                with self.assertRaisesRegex(registration.ProfileError, BAD_PROFILE):
+                    profile_contract.encode_profile(profile)
+
     def test_bom_utf8_and_trailing_data(self):
         self.reject(BAD_PROFILE, raw=b"\xef\xbb\xbf" + self.raw)
         self.reject(BAD_PROFILE, raw=self.raw + b"{}")
