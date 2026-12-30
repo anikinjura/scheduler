@@ -32,7 +32,7 @@ class CopyFailure(Exception):
 def run_attempt(input_dirs, output_dir, *, max_age_days, conflict_mode, logger,
                 shutdown_enabled=False, shutdown_if_no_files=False, dest_timeout=60,
                 fs=FileSystemUtils, timeout=call_with_timeout, count=count_files_within_days,
-                copier=copy_recent_files):
+                copier=copy_recent_files, validate_destination=None):
     failure = None
     should_shutdown = False
     encountered = None
@@ -54,7 +54,10 @@ def run_attempt(input_dirs, output_dir, *, max_age_days, conflict_mode, logger,
             source_dirs.append(validated)
 
         reason = "destination_unavailable"
-        finished, dest_dir = timeout(fs.validate_writable_path, dest_timeout, Path(output_dir))
+        if validate_destination is None:
+            finished, dest_dir = timeout(fs.validate_writable_path, dest_timeout, Path(output_dir))
+        else:
+            finished, dest_dir = True, validate_destination(output_dir)
         if not finished:
             reason = "destination_timeout"
             raise CopyFailure(f"хранилище {output_dir} не отвечает дольше {dest_timeout} с (зависло)")
