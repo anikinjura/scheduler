@@ -1,4 +1,4 @@
-"""Test-only Edge Native Messaging host: one bounded stdin/stdout request."""
+"""Edge Native Messaging host: one bounded stdin/stdout request."""
 from __future__ import annotations
 
 import argparse
@@ -46,11 +46,11 @@ def open_config(path, origin):
     with path.open("rb") as source:
         conf=parse(source.read(8193),8192)
     if (type(conf) is not dict or conf.keys()!={"mode","origin","db","stateRoot","agent","point","profile"}
-            or conf["mode"]!="test" or type(origin) is not str or not ORIGIN.fullmatch(origin)
+            or conf["mode"] not in ("test","production") or type(origin) is not str or not ORIGIN.fullmatch(origin)
             or conf["origin"]!=origin):
         raise Rejected("edge_test_scope_required")
     scope=Scope(conf["agent"],conf["point"],conf["profile"])
-    return EdgeStore(conf["db"],state_root=conf["stateRoot"],mode="test",scope=scope)
+    return EdgeStore(conf["db"],state_root=conf["stateRoot"],mode=conf["mode"],scope=scope,origin=origin)
 
 
 def serve_one(source, sink, get_store):

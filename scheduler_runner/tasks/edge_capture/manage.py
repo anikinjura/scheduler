@@ -1,4 +1,4 @@
-"""Explicit synthetic Edge SQLite migrate/apply, never scans Downloads."""
+"""Synthetic migrate/apply or explicit isolated PVZ 115 bootstrap."""
 import argparse
 import json
 import sqlite3
@@ -10,10 +10,11 @@ from ...agent.storage.shared_sqlite import SharedSQLiteStore, StoreError
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode",required=True,choices=("test",))
+    parser.add_argument("--mode",required=True,choices=("test","production"))
     for arg in ("db","state-root","agent","point","profile"):
         parser.add_argument("--"+arg,required=True)
     sub=parser.add_subparsers(dest="action",required=True)
+    sub.add_parser("prepare-115").add_argument("--origin",required=True)
     sub.add_parser("migrate").add_argument("--backup",required=True)
     sub.add_parser("migrate-v4").add_argument("--backup",required=True)
     sub.add_parser("migrate-v5").add_argument("--backup",required=True)
@@ -23,7 +24,13 @@ def main():
     ns=parser.parse_args()
     try:
         scope=Scope(ns.agent,ns.point,ns.profile)
-        if ns.action in ("migrate","migrate-v4","migrate-v5"):
+        if ns.action == "prepare-115" and ns.mode == "production":
+            from . import pilot115
+            pilot115.prepare(ns.db, ns.state_root, scope, ns.origin)
+            result={"status":"prepared","version":5}
+        elif ns.mode != "test" or ns.action == "prepare-115":
+            raise Rejected("edge_test_scope_required")
+        elif ns.action in ("migrate","migrate-v4","migrate-v5"):
             agent=SharedSQLiteStore(ns.db,state_root=ns.state_root,mode=ns.mode,agent_code=scope.agent)
             result={"status":"migrated" if migrate(agent,scope,ns.backup,target_version={"migrate":3,"migrate-v4":4,"migrate-v5":5}[ns.action]) else "already_migrated"}
         else:

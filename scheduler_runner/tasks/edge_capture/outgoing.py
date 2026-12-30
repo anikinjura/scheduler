@@ -31,13 +31,16 @@ class _Queue(SharedSQLiteStore):
 
 
 class SummaryStore(EdgeStore):
-    def __init__(self,path,*,state_root,mode,scope,queue_limit=10_000):
-        super().__init__(path,state_root=state_root,mode=mode,scope=scope)
+    def __init__(self,path,*,state_root,mode,scope,queue_limit=10_000,origin=None):
+        super().__init__(path,state_root=state_root,mode=mode,scope=scope,origin=origin)
         self.queue=_Queue(path,state_root=state_root,mode=mode,agent_code=scope.agent,queue_limit=queue_limit)
         with closing(self.queue._connect(read_only=True)) as db:
             _require(self.queue._verify(db) in (4,5),"edge_requires_v4")
 
     def build(self,day,source,profile,*,wait_seconds=300,now=None,preview=False):
+        if self.agent.mode == "production":
+            from .amqp_transport import _trusted_profile
+            _trusted_profile(profile)
         _require(type(source) is str and source in SOURCES,"invalid_source")
         _require(type(wait_seconds) is int and 0<=wait_seconds<=86400,"invalid_wait")
         now=datetime.now(timezone.utc) if now is None else now

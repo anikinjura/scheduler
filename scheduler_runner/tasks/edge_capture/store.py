@@ -25,17 +25,22 @@ def _edge_binding(db, scope):
     _require(row is not None and tuple(row)==(scope.point,scope.profile),"edge_binding_mismatch")
 
 
-def migrate(agent: SharedSQLiteStore, scope: Scope, backup_path, *, target_version=3):
-    """Explicit test-only migration of a quiesced agent copy."""
+def migrate(agent: SharedSQLiteStore, scope: Scope, backup_path, *, target_version=3, origin=None):
+    """Offline migration of a test copy or the dedicated pilot file."""
     _require(isinstance(agent, SharedSQLiteStore) and agent.owns_schema and
-             agent.mode=="test" and type(scope) is Scope and
+             type(scope) is Scope and
              agent.agent_code==scope.agent,"edge_test_scope_required")
     _require(target_version in (3,4,5),"invalid_schema_target")
+    if agent.mode != "test":
+        from . import pilot115
+        pilot115.check(agent.path, agent.root, scope, origin)
     backup=Path(backup_path)
     agent.validate_location(backup,state_root=agent.root)
     _require(backup!=agent.path,"invalid_backup_location")
     with agent._write() as db:
         version=agent._verify(db)
+        if agent.mode != "test":
+            _require(agent._home(db) == pilot115.LOCAL, "edge_home_mismatch")
         if version>=target_version:
             _edge_binding(db,scope)
             check_integrity(db)
@@ -71,11 +76,14 @@ def migrate(agent: SharedSQLiteStore, scope: Scope, backup_path, *, target_versi
 
 
 class EdgeStore:
-    """Open explicitly bound test v3; one short transaction per packet/segment."""
+    """Open a bound Edge file; one short transaction per packet/segment."""
 
     def __init__(self, path, *, state_root, mode, scope, limit=30_000, metadata_limit=20_000,
-                 price_limit=30_000, provenance_limit=60_000):
-        _require(mode=="test" and type(scope) is Scope,"edge_test_scope_required")
+                 price_limit=30_000, provenance_limit=60_000, origin=None):
+        _require(mode in ("test","production") and type(scope) is Scope,"edge_test_scope_required")
+        if mode == "production":
+            from . import pilot115
+            pilot115.check(path, state_root, scope, origin)
         _require(type(limit) is int and limit>0 and type(metadata_limit) is int and metadata_limit>0,"invalid_limit")
         self.agent=SharedSQLiteStore(path,state_root=state_root,mode=mode,agent_code=scope.agent)
         self.scope,self.limit,self.metadata_limit=scope,limit,metadata_limit
@@ -86,7 +94,12 @@ class EdgeStore:
             self._verify(db)
 
     def _verify(self, db):
-        _require(self.agent._verify(db) in (3,4,5),"edge_requires_v3")
+        version = self.agent._verify(db)
+        _require(version in (3,4,5),"edge_requires_v3")
+        if self.agent.mode == "production":
+            from . import pilot115
+            _require(self.agent._home(db) == pilot115.LOCAL and version == 5,
+                     "edge_pilot_binding")
         _edge_binding(db,self.scope)
 
     def _check(self,batch,source):
@@ -193,6 +206,7 @@ class EdgeStore:
 
     def apply_prices(self,digest,prices,*,import_version=1,chunk_size=200):
         """Resume independent price-only import, never touches diagnostics/live/outbox."""
+        _require(self.agent.mode == "test", "edge_test_scope_required")
         from .ingress import ID
         _require(type(digest) is str and ID.fullmatch(digest) and type(prices) is tuple and
                  import_version==1 and type(chunk_size) is int and 1<=chunk_size<=1000,
@@ -232,6 +246,7 @@ class EdgeStore:
                 db.execute("INSERT OR IGNORE INTO edge_live_keys VALUES (?,?)",(row.kind,row.key))
 
     def apply_file(self,batch,chunk_size=200):
+        _require(self.agent.mode == "test", "edge_test_scope_required")
         self._check(batch,"file")
         _require(type(chunk_size) is int and 1<=chunk_size<=1000,"invalid_chunk_size")
         total=len(batch.rows)
