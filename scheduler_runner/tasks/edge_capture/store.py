@@ -8,36 +8,11 @@ from uuid import uuid4
 
 from .ingress import NormalizedBatch, Scope, Rejected, canonical
 from .price_model import PriceObservation
-from ..reports.storage.kpi_sqlite_store import KPIStore
+from ...agent.storage import shared_schema as schema
+from ...agent.storage.shared_schema import EDGE_TABLES as TABLES
+from ...agent.storage.shared_sqlite import SharedSQLiteStore
 from ...agent.storage.sqlite_backup import backup_and_verify
 from ...agent.storage.sqlite_checks import check_integrity
-
-TABLES = {"snapshot":"edge_observation", "diagnostic":"edge_diagnostic", "snapshot-batch":"edge_capture_receipt"}
-_DDL = (
-    "CREATE TABLE edge_binding (id INTEGER PRIMARY KEY CHECK(id=1), point TEXT NOT NULL, profile TEXT NOT NULL)",
-    """CREATE TABLE edge_ingress_receipt (batch_id TEXT PRIMARY KEY NOT NULL,digest BLOB NOT NULL,
-         receipt TEXT NOT NULL,result BLOB NOT NULL,saved_at_ms INTEGER NOT NULL)""",
-    """CREATE TABLE edge_file_progress (digest TEXT PRIMARY KEY NOT NULL, next_index INTEGER NOT NULL,
-         inserted INTEGER NOT NULL, duplicates INTEGER NOT NULL, total INTEGER NOT NULL)""",
-    *(stmt for table in TABLES.values() for stmt in (
-        f"CREATE TABLE {table} (key TEXT PRIMARY KEY NOT NULL, day TEXT NOT NULL, body BLOB NOT NULL)",
-        f"CREATE INDEX {table}_day ON {table}(day,key)",
-    )),
-)
-_PRICE_DDL = (
-    """CREATE TABLE edge_price_observation (key TEXT PRIMARY KEY NOT NULL, day TEXT NOT NULL,
-         observed_at TEXT NOT NULL, source TEXT NOT NULL, quality BLOB NOT NULL,
-         semantics BLOB NOT NULL)""",
-    "CREATE INDEX edge_price_day ON edge_price_observation(day,source,key)",
-    """CREATE TABLE edge_price_provenance (
-         observation_key TEXT NOT NULL REFERENCES edge_price_observation(key),
-         origin TEXT NOT NULL, origin_id TEXT NOT NULL, received_at TEXT NOT NULL, quality BLOB NOT NULL,
-         PRIMARY KEY(observation_key,origin,origin_id))""",
-    """CREATE TABLE edge_price_progress (digest TEXT NOT NULL, import_version INTEGER NOT NULL,
-         next_index INTEGER NOT NULL, inserted INTEGER NOT NULL, duplicates INTEGER NOT NULL,
-         total INTEGER NOT NULL, PRIMARY KEY(digest,import_version))""",
-)
-
 
 
 def _require(test, reason):
@@ -50,9 +25,10 @@ def _edge_binding(db, scope):
     _require(row is not None and tuple(row)==(scope.point,scope.profile),"edge_binding_mismatch")
 
 
-def migrate(agent: KPIStore, scope: Scope, backup_path, *, target_version=3):
+def migrate(agent: SharedSQLiteStore, scope: Scope, backup_path, *, target_version=3):
     """Explicit test-only migration of a quiesced agent copy."""
-    _require(type(agent) is KPIStore and agent.mode=="test" and type(scope) is Scope and
+    _require(isinstance(agent, SharedSQLiteStore) and agent.owns_schema and
+             agent.mode=="test" and type(scope) is Scope and
              agent.agent_code==scope.agent,"edge_test_scope_required")
     _require(target_version in (3,4,5),"invalid_schema_target")
     backup=Path(backup_path)
@@ -80,14 +56,14 @@ def migrate(agent: KPIStore, scope: Scope, backup_path, *, target_version=3):
                           error=Rejected,exists_code="backup_exists",
                           version_code="backup_invalid_version",data_code="backup_data_mismatch")
         if target_version==3:
-            for sql in _DDL:
+            for sql in schema.V3_EDGE:
                 db.execute(sql)
             db.execute("INSERT INTO edge_binding VALUES (1,?,?)",(scope.point,scope.profile))
         elif target_version==4:
             from .outgoing import extend_outbox
             extend_outbox(db)
         else:
-            for sql in _PRICE_DDL:
+            for sql in schema.V5_PRICE:
                 db.execute(sql)
         check_integrity(db)
         db.execute(f"PRAGMA user_version={target_version}")
@@ -101,7 +77,7 @@ class EdgeStore:
                  price_limit=30_000, provenance_limit=60_000):
         _require(mode=="test" and type(scope) is Scope,"edge_test_scope_required")
         _require(type(limit) is int and limit>0 and type(metadata_limit) is int and metadata_limit>0,"invalid_limit")
-        self.agent=KPIStore(path,state_root=state_root,mode=mode,agent_code=scope.agent)
+        self.agent=SharedSQLiteStore(path,state_root=state_root,mode=mode,agent_code=scope.agent)
         self.scope,self.limit,self.metadata_limit=scope,limit,metadata_limit
         _require(type(price_limit) is int and price_limit>0 and type(provenance_limit) is int and provenance_limit>0,
                  "invalid_price_limit")

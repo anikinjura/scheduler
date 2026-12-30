@@ -11,7 +11,7 @@ import sys
 
 from .ingress import MAX_BATCH, UUID, Rejected, Scope, canonical, from_live, priced_live_document, parse
 from .store import EdgeStore
-from ..reports.storage.kpi_sqlite_store import StoreError
+from ...agent.storage.sqlite_checks import StoreError
 
 HEADER = struct.Struct("<I")  # Windows Native Messaging uses little-endian stdio.
 ORIGIN = re.compile(r"chrome-extension://[a-p]{32}/")

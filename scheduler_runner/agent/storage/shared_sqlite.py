@@ -21,7 +21,8 @@ _MAX_INT = (1 << 63) - 1
 _CHECKOUT = Path(__file__).resolve().parents[3]
 _TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.sqlite")
-_STREAM_VERSIONS = {"pvz_daily_kpi": (1, 2, 3, 4, 5), "technical_state": (2, 3, 4, 5),
+_FILE_VERSIONS = (1, 2, 3, 4, 5)
+_STREAM_VERSIONS = {None: _FILE_VERSIONS, "pvz_daily_kpi": _FILE_VERSIONS, "technical_state": (2, 3, 4, 5),
                     "edge_capture_diagnostics": (4, 5)}
 
 
@@ -53,6 +54,9 @@ class SharedSQLiteStore:
             raise StoreError("invalid_storage_binding")
         _integer(busy_timeout_ms, 1, 10_000)
         _integer(queue_limit, 1)
+        # A file-only handle may open existing versions, never bootstrap or lease.
+        if self._stream is None and profile is not None:
+            raise StoreError("invalid_storage_binding")
         self._profile = profile
         self._profile_map = None if profile is None else self._profile_map_for(profile)
         self.installation = self._installation_for(mode, agent_code)
@@ -74,6 +78,11 @@ class SharedSQLiteStore:
             self._verify(db)
             if profile is not None:
                 self._bind_profile(db, insert=False)
+
+    @property
+    def owns_schema(self):
+        """Only the file handle and the original bootstrap writer may migrate."""
+        return type(self) is SharedSQLiteStore
 
     def _profile_map_for(self, profile):
         return None
@@ -151,6 +160,8 @@ class SharedSQLiteStore:
         return rows[0][1]
 
     def _scope(self, db):
+        if self._stream is None:
+            raise StoreError("missing_queue_scope")
         return (" AND stream=?", (self._stream,)) if self._verify(db) >= 2 else ("", ())
 
     def _check_queue_limit(self, db):
@@ -177,6 +188,8 @@ class SharedSQLiteStore:
                 raise
 
     def defer_delivery(self, until_ms):
+        if self._stream is None:
+            raise StoreError("missing_queue_scope")
         with self._write() as db:
             save_pause(db,(self._stream,),until_ms)
 

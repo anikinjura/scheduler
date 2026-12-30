@@ -5,7 +5,7 @@ import sqlite3
 
 from .ingress import Rejected, Scope, read_export
 from .store import EdgeStore, migrate
-from ..reports.storage.kpi_sqlite_store import KPIStore, StoreError
+from ...agent.storage.shared_sqlite import SharedSQLiteStore, StoreError
 
 
 def main():
@@ -24,7 +24,7 @@ def main():
     try:
         scope=Scope(ns.agent,ns.point,ns.profile)
         if ns.action in ("migrate","migrate-v4","migrate-v5"):
-            agent=KPIStore(ns.db,state_root=ns.state_root,mode=ns.mode,agent_code=scope.agent)
+            agent=SharedSQLiteStore(ns.db,state_root=ns.state_root,mode=ns.mode,agent_code=scope.agent)
             result={"status":"migrated" if migrate(agent,scope,ns.backup,target_version={"migrate":3,"migrate-v4":4,"migrate-v5":5}[ns.action]) else "already_migrated"}
         else:
             batch=read_export(ns.export,scope,recover_mixed_v11=ns.recover_mixed_v11)

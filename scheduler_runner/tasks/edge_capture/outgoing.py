@@ -7,27 +7,26 @@ from uuid import uuid4
 from .contract import STREAM, METRICS, entity, window, build, wire_bytes, profile_bytes
 from .ingress import SOURCES, canonical
 from .store import EdgeStore, _require
-from ..reports.storage.kpi_sqlite_store import KPIStore, _V4_OUTBOX, _V4_INDEXES
+from ...agent.storage import shared_schema as schema
+from ...agent.storage.shared_sqlite import SharedSQLiteStore
 
 
 def extend_outbox(db):
-    db.execute("CREATE TABLE edge_live_keys (kind TEXT NOT NULL,key TEXT NOT NULL, PRIMARY KEY(kind,key))")
-    db.execute("CREATE TABLE edge_wire_profiles (version INTEGER PRIMARY KEY,map BLOB NOT NULL)")
-    db.execute("""CREATE TABLE edge_summaries (entity_key TEXT NOT NULL, revision INTEGER NOT NULL,
-           fact BLOB NOT NULL, provenance BLOB NOT NULL, PRIMARY KEY(entity_key,revision))""")
+    for sql in schema.V4_EDGE:
+        db.execute(sql)
     cols=",".join(row[1] for row in db.execute("PRAGMA table_info(outbox)"))
-    db.execute(_V4_OUTBOX)
+    db.execute(schema.V4_OUTBOX)
     db.execute(f"INSERT INTO outbox_v4({cols}) SELECT {cols} FROM outbox")
     for left,right in (("outbox","outbox_v4"),("outbox_v4","outbox")):
         _require(db.execute(f"SELECT {cols} FROM {left} EXCEPT SELECT {cols} FROM {right}").fetchone() is None,
                  "old_outbox_changed")
     db.execute("DROP TABLE outbox")
     db.execute("ALTER TABLE outbox_v4 RENAME TO outbox")
-    for sql in _V4_INDEXES:
+    for sql in schema.V4_INDEXES:
         db.execute(sql)
 
 
-class _Queue(KPIStore):
+class _Queue(SharedSQLiteStore):
     _stream=STREAM
 
 

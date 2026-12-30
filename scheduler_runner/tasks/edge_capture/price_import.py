@@ -10,7 +10,7 @@ import stat
 from .ingress import MAX_FILE, MAX_ROWS, Rejected, Scope, _row, export_document, require
 from .price_model import PriceObservation, observe
 from .store import EdgeStore
-from ..reports.storage.kpi_sqlite_store import StoreError
+from ...agent.storage.sqlite_checks import StoreError
 
 
 @dataclass(frozen=True)

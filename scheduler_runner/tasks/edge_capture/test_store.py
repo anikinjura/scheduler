@@ -10,6 +10,7 @@ import unittest
 
 from .ingress import from_live, Rejected
 from .store import EdgeStore, migrate
+from ...agent.storage.shared_sqlite import SharedSQLiteStore, StoreError
 from .test_ingress import FIX, SCOPE
 from ..reports.tests import test_kpi_sqlite_store as kpi
 from ..reports.storage.kpi_sqlite_store import KPIStore, migrate_camera_schema
@@ -45,6 +46,31 @@ class EdgeSQLiteTests(unittest.TestCase):
            "--mode","test","--db",str(self.path),"--state-root",str(self.root),
            "--agent",SCOPE.agent,"--point",SCOPE.point,"--profile",SCOPE.profile,action,*map(str,rest)],
             timeout=10,capture_output=True,text=True)
+
+    def test_edge_imports_without_kpi_writer(self):
+        probe = ("import sys; from scheduler_runner.tasks.edge_capture import "
+                 "manage, native_host, outgoing, price_import; "
+                 "assert 'scheduler_runner.tasks.reports.storage.kpi_sqlite_store' not in sys.modules")
+        subprocess.run([sys.executable, "-B", "-c", probe], cwd=kpi.REPO,
+                       check=True, timeout=10)
+
+    def test_file_handle_cannot_claim_legacy_kpi_or_pause_delivery(self):
+        args = dict(state_root=self.root, mode="test", agent_code=SCOPE.agent)
+        writer = KPIStore(self.path, profile=kpi.load_profile(kpi.V1), **args)
+        writer.record(kpi.BASE)
+        handle = SharedSQLiteStore(self.path, **args)
+        before = self.sql("SELECT * FROM outbox")
+        with self.assertRaisesRegex(StoreError, "missing_queue_scope"):
+            handle.claim(time.time_ns() // 1_000_000 + 1000, 1, 2000)
+        with self.assertRaisesRegex(StoreError, "missing_queue_scope"):
+            handle.defer_delivery(1000)
+        self.assertEqual(self.sql("SELECT * FROM outbox"), before)
+        migrate_camera_schema(writer, self.root/"v1.sqlite")
+        with self.assertRaisesRegex(Rejected, "edge_test_scope_required"):
+            migrate(CameraStore(self.path, **args), SCOPE, self.root/"blocked.sqlite")
+        self.assertFalse((self.root/"blocked.sqlite").exists())
+        self.assertTrue(migrate(handle, SCOPE, self.root/"v2.sqlite"))
+        self.assertIs(type(self.edge().agent), SharedSQLiteStore)
 
     def test_user_migration_preserves_both_streams_and_leases(self):
         kpi_writer=self.seed()
