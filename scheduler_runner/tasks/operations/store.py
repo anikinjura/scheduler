@@ -1,10 +1,10 @@
 """One isolated SQLite engine for operations; route never comes from payload."""
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 import os
 from pathlib import Path
-import sqlite3
 from uuid import uuid4
 from ...agent.storage import outbox as queue
+from ...agent.storage.sqlite_io import existing_connection, verified_write
 from ...utils.delivery.pause import save_pause
 
 from . import contract as c
@@ -62,11 +62,7 @@ class OperationsStore:
                 header = file.read(72)
             if not header.startswith(b"SQLite format 3\x00") or int.from_bytes(header[68:72],"big") != APP_ID:
                 raise ValueError("not an operations database")
-        with closing(sqlite3.connect(self.path.as_uri()+("?mode=rw" if write else "?mode=ro"),
-                                     uri=True, timeout=1)) as db:
-            db.row_factory=sqlite3.Row
-            if write:
-                db.execute("PRAGMA synchronous=FULL")
+        with existing_connection(self.path, read_only=not write) as db:
             yield db
 
     def _verify(self, db):
@@ -81,12 +77,8 @@ class OperationsStore:
             if profile:
                 self._map(db, profile)
 
-    @contextmanager
     def _write(self):
-        with self._connect() as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            self._verify(db)
-            yield db
+        return verified_write(self._connect(), self._verify)
 
     def _map(self, db, profile):
         version = profile["schemaVersion"]

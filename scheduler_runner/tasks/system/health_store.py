@@ -1,9 +1,9 @@
 """Dedicated pilot SQLite. Never migrates or opens the shared runtime DB for writes."""
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
-import sqlite3
 from uuid import uuid4
 from ...agent.storage import outbox as queue
+from ...agent.storage.sqlite_io import existing_connection, verified_write
 from ...utils.delivery.pause import save_pause
 
 from . import health_contract as c
@@ -62,11 +62,7 @@ class HealthStore:
     @contextmanager
     def _connect(self, read=False):
         local_path(self.root,self.path)
-        with closing(sqlite3.connect(self.path.as_uri()+("?mode=ro" if read else "?mode=rw"),
-                                     uri=True, timeout=1)) as db:
-            db.row_factory=sqlite3.Row
-            if not read:
-                db.execute("PRAGMA synchronous=FULL")
+        with existing_connection(self.path, read_only=read) as db:
             yield db
 
     def _verify(self, db):
@@ -79,13 +75,8 @@ class HealthStore:
         with self._connect(read=True) as db:
             self._verify(db)
 
-    @contextmanager
     def _write(self):
-        with self._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            self._verify(db)
-            yield db
-            db.commit()
+        return verified_write(self._connect(), self._verify)
 
     def record(self, snapshot, cfg, now_ms, heartbeat_ms):
         if type(heartbeat_ms) is not int or heartbeat_ms<1:
