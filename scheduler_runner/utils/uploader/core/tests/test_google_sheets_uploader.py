@@ -41,7 +41,7 @@ class TestGoogleSheetsUploader(unittest.TestCase):
         self.assertIsNone(self.uploader.table_config)
 
     @patch('pathlib.Path.exists', return_value=True)
-    @patch('scheduler_runner.utils.uploader.core.providers.google_sheets.google_sheets_core.GoogleSheetsReporter', spec=False)
+    @patch('scheduler_runner.utils.uploader.implementations.google_sheets_uploader.GoogleSheetsReporter', spec=False)
     def test_establish_connection_success(self, mock_reporter_class, mock_path_exists):
         """Тест успешного установления подключения к Google Sheets"""
         mock_reporter_instance = Mock()
@@ -72,7 +72,7 @@ class TestGoogleSheetsUploader(unittest.TestCase):
 
         self.assertFalse(result)
 
-    @patch('scheduler_runner.utils.uploader.core.providers.google_sheets.google_sheets_core.GoogleSheetsReporter')
+    @patch('scheduler_runner.utils.uploader.implementations.google_sheets_uploader.GoogleSheetsReporter')
     def test_close_connection(self, mock_reporter_class):
         """Тест закрытия подключения к Google Sheets"""
         mock_reporter_instance = Mock()
@@ -90,7 +90,7 @@ class TestGoogleSheetsUploader(unittest.TestCase):
         self.assertFalse(result["success"])
         self.assertIn("подключения", result["error"])
 
-    @patch('scheduler_runner.utils.uploader.core.providers.google_sheets.google_sheets_core.GoogleSheetsReporter')
+    @patch('scheduler_runner.utils.uploader.implementations.google_sheets_uploader.GoogleSheetsReporter')
     def test_perform_upload_success(self, mock_reporter_class):
         """Тест успешной загрузки данных в Google Sheets"""
         mock_reporter_instance = Mock()
@@ -112,7 +112,7 @@ class TestGoogleSheetsUploader(unittest.TestCase):
             strategy="update_or_append"
         )
 
-    @patch('scheduler_runner.utils.uploader.core.providers.google_sheets.google_sheets_core.GoogleSheetsReporter')
+    @patch('scheduler_runner.utils.uploader.implementations.google_sheets_uploader.GoogleSheetsReporter')
     def test_perform_upload_with_custom_strategy(self, mock_reporter_class):
         """Тест загрузки данных с пользовательской стратегией"""
         mock_reporter_instance = Mock()
@@ -134,7 +134,7 @@ class TestGoogleSheetsUploader(unittest.TestCase):
             strategy="append_only"
         )
 
-    @patch('scheduler_runner.utils.uploader.core.providers.google_sheets.google_sheets_core.GoogleSheetsReporter')
+    @patch('scheduler_runner.utils.uploader.implementations.google_sheets_uploader.GoogleSheetsReporter')
     def test_get_sheet_info_when_connected(self, mock_reporter_class):
         """Тест получения информации о листе когда подключение установлено"""
         mock_reporter_instance = Mock()
@@ -162,7 +162,7 @@ class TestGoogleSheetsUploader(unittest.TestCase):
         self.assertFalse(result["success"])
         self.assertIn("подключения", result["error"])
 
-    @patch('scheduler_runner.utils.uploader.core.providers.google_sheets.google_sheets_core.GoogleSheetsReporter')
+    @patch('scheduler_runner.utils.uploader.implementations.google_sheets_uploader.GoogleSheetsReporter')
     def test_upload_multiple_reports(self, mock_reporter_class):
         """Тест загрузки нескольких отчетов"""
         mock_reporter_instance = Mock()

@@ -293,8 +293,14 @@ def test_run_subprocess_no_timeout_control(monkeypatch, tmp_path):
     """
     env = {"PWD": str(tmp_path)}
     logger = logging_utils.configure_logger("user", "subproc_no_timeout", logs_dir=str(tmp_path))
+    monkeypatch.setattr(subprocess_utils.tempfile, "gettempdir", lambda: str(tmp_path))
 
     mock_popen = mock.Mock()
+    # Windows constants are absent on Linux; the test mocks Popen, not the OS.
+    monkeypatch.setattr(subprocess_utils.subprocess, "DETACHED_PROCESS",
+                        getattr(subprocess_utils.subprocess, "DETACHED_PROCESS", 0x00000008), raising=False)
+    monkeypatch.setattr(subprocess_utils.subprocess, "CREATE_NEW_PROCESS_GROUP",
+                        getattr(subprocess_utils.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200), raising=False)
     # Мокаем Popen, чтобы проверить аргументы вызова
     monkeypatch.setattr(subprocess_utils.subprocess, "Popen", mock_popen)
 
