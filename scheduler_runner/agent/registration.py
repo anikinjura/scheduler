@@ -181,7 +181,11 @@ def read_local_config(environ=None):
         parser.read_string(text)
     except ParserError:
         raise ProfileError("invalid_local_binding") from None
-    defaults = parser.defaults()
+    return local_identity(parser.defaults())
+
+
+def local_identity(defaults):
+    """Validate explicit local identity from an already parsed INI."""
     mode = _ini_value(defaults, "env_mode")
     if mode not in ("test", "production"):
         _fail("invalid_local_binding")

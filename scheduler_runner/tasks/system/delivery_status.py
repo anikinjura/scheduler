@@ -1,4 +1,4 @@
-"""Print one offline preview; never connects to a receiver or writes a queue."""
+"""Local queue diagnostics (--all) or one offline wire preview."""
 import argparse
 import configparser
 import json
@@ -8,6 +8,7 @@ import re
 import sys
 import time
 
+from ...agent.registration import local_config_path, local_identity
 from ...utils.delivery import status as s
 
 LOCAL_LINUX = {"overlay","tmpfs","ext2","ext3","ext4","xfs","btrfs","f2fs","zfs","ntfs3",
@@ -39,11 +40,15 @@ def _local(path):
         raise ValueError("local filesystem required")
 
 
-def _read(path):
+def _check_file(path):
     _local(path)
     for directory in reversed(path.parents):
         s._entry(directory,directory=True)
     s._entry(path)
+
+
+def _read(path):
+    _check_file(path)
     with path.open("rb") as file:
         data=file.read(8193)
     if len(data)>8192:
@@ -60,7 +65,10 @@ def _scope(ini_path):
     mode=ini.defaults()["env_mode"]
     if mode not in ("test","production"):
         raise ValueError("invalid diagnostics mode")
-    raw=ini._sections[section]
+    return _validated_scope(ini._sections[section], mode)
+
+
+def _validated_scope(raw, mode):
     family,stream,agent=(raw[key] for key in ("family","stream","agent"))
     base={"family","stream","agent"}
     if family=="common":
@@ -76,11 +84,104 @@ def _scope(ini_path):
     return s.Scope(family,stream,mode,agent,pvz,point,device)
 
 
+def _configured_scope(section, identity):
+    # Only explicit section keys may supply database paths or equipment.
+    raw = dict(section)
+    path = Path(raw.pop("db"))
+    stream = raw["stream"]
+    agent = raw.get("agent", identity.agent_code)
+    if not agent or (identity.agent_code and identity.agent_code != agent):
+        raise ValueError("agent mismatch")
+    raw["agent"] = agent
+    if "family" in raw or "pvz" in raw:
+        raise ValueError("unexpected scope override")
+    if stream in s.COMMON:
+        raw["family"] = "common"
+    else:
+        raw["pvz"] = identity.pvz_id
+        raw["family"] = "health" if stream == "windows_health" else "operations"
+    return path, _validated_scope(raw, identity.mode)
+
+
+def _row(label, stream, reading):
+    reason = reading["reason"]
+    state = {
+        "queue_not_found": "нет БД",
+        "binding_mismatch": "неверная привязка",
+        "active_or_uncheckpointed": "недоступно (занято или незавершённый журнал)",
+        "read_failed_or_busy": "недоступно (ошибка чтения или занято)",
+        "source_changed": "недоступно (БД изменилась)",
+        "queue_clock_ahead": "время очереди впереди",
+        "snapshot": "OK",
+    }.get(reason, f"недоступно ({reason})")
+    counts = [reading[key] for key in ("pending", "leased", "quarantined")]
+    age = reading["oldestWaitingMs"]
+    if age is not None:
+        hours, remainder = divmod(age // 1000, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        age = f"{hours:02}:{minutes:02}:{seconds:02}"
+    elif counts[:2] == [0, 0]:
+        age = "-"
+    ack = reading["lastAckAt"] if reading["ackStatus"] != "none" else "-"
+    return [label, stream, *counts, age, ack, state]
+
+
+def _all():
+    path = local_config_path()
+    _check_file(path)
+    ini = configparser.ConfigParser(interpolation=None)
+    with path.open(encoding="utf-8-sig") as file:
+        ini.read_file(file)
+    identity = local_identity(ini.defaults())
+    rows = []
+    failed = False
+    now = time.time_ns() // 1_000_000
+    for name in ini.sections():
+        if not name.startswith("DELIVERY_STATUS:"):
+            continue
+        label = name.split(":", 1)[1]
+        if not KPI_AGENT.fullmatch(label):
+            rows.append(["?", *([None] * 6), "ошибка имени секции"])
+            failed = True
+            continue
+        try:
+            db, scope = _configured_scope(ini._sections[name], identity)
+            _local(db)
+            reading = s.inspect(db.parent, db, scope, now_ms=now)
+        except (KeyError, ValueError, OSError):
+            rows.append([label, *([None] * 6), "ошибка настройки"])
+            failed = True
+            continue
+        rows.append(_row(label, scope.stream, reading))
+        if reading["status"] not in ("waiting", "empty"):
+            failed = True
+    if not rows:
+        print("Нет секций [DELIVERY_STATUS:имя] в pvz_config.ini")
+        return 2
+    print("имя\tпоток\tpending\tleased\tquarantine\tвозраст_ч:м:с\tACK_UTC\tсостояние")
+    for row in rows:
+        print("\t".join("н/д" if value is None else str(value) for value in row))
+    return 1 if failed else 0
+
+
 def main(argv=None):
-    parser=argparse.ArgumentParser(description=__doc__)
+    parser=argparse.ArgumentParser(description=__doc__,
+        epilog="Настройка и примеры: docs/pvz-maintenance/TZ-03/RUNTIME.md")
+    parser.add_argument("--all", action="store_true", help="все секции DELIVERY_STATUS:имя в pvz_config.ini")
     for name in ("ini","state-root","db","profile"):
-        parser.add_argument("--"+name,required=True,type=Path)
+        parser.add_argument("--"+name,type=Path)
     args=parser.parse_args(argv)
+    legacy = (args.ini, args.state_root, args.db, args.profile)
+    if args.all:
+        if any(legacy):
+            parser.error("--all cannot be combined with preview options")
+        try:
+            return _all()
+        except (ValueError, OSError, configparser.Error):
+            print("Недоступно: проверьте pvz_config.ini и идентификаторы ПВЗ")
+            return 2
+    if not all(legacy):
+        parser.error("provide --all or --ini, --state-root, --db and --profile")
     try:
         root=args.state_root
         for path in (root,args.ini,args.db,args.profile):

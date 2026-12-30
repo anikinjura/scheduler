@@ -151,12 +151,21 @@ point=point
 device=device
 """)
 
-    def cli(self, profile=P1, rc=0):
-        import json
+    def guarded_cli(self, *args, rc=0):
         import os
         import subprocess
         module="scheduler_runner.tasks.system.delivery_status"
-        guarded="""import sys,runpy
+        guarded="""import sys,runpy,sqlite3
+connect=sqlite3.connect
+def metadata_only(*args,**kwargs):
+    db=connect(*args,**kwargs)
+    def authorize(action,table,column,*unused):
+        if action==sqlite3.SQLITE_READ and column in ("payload","receipt","token","lease_token","receipt_id"):
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+    db.set_authorizer(authorize)
+    return db
+sqlite3.connect=metadata_only
 def stop(event,args):
     if event.startswith(('subprocess.','socket.','os.system')):
         raise RuntimeError('external side effect')
@@ -167,12 +176,20 @@ sys.dont_write_bytecode=True
 sys.argv[0]=sys.argv.pop(1)
 runpy.run_module(sys.argv[0],run_name='__main__')
 """
-        result=subprocess.run([sys.executable,"-c",guarded,module,"--ini",str(self.ini),"--state-root",str(self.root),
-                               "--db",str(self.db),"--profile",str(profile)],
-                              cwd=REPO,capture_output=True,text=True,timeout=10,
-                              env={**os.environ,"PYTHONDONTWRITEBYTECODE":"1"})
+        result=subprocess.run([sys.executable,"-c",guarded,module,*args],
+                              cwd=REPO,capture_output=True,text=True,encoding="utf-8",timeout=10,
+                              env={**os.environ,"PYTHONDONTWRITEBYTECODE":"1","PYTHONIOENCODING":"utf-8",
+                                   "PVZ_CONFIG_PATH":str(self.ini)})
         self.assertEqual(result.returncode,rc,result.stdout+result.stderr)
-        decoded=json.loads(result.stdout)
+        self.assertEqual(result.stderr,"")
+        self.assertNotIn(str(self.root),result.stdout)
+        return result.stdout
+
+    def cli(self, profile=P1, rc=0):
+        import json
+        output=self.guarded_cli("--ini",str(self.ini),"--state-root",str(self.root),
+                                "--db",str(self.db),"--profile",str(profile),rc=rc)
+        decoded=json.loads(output)
         self.assertNotIn(str(self.root),str(decoded))
         return decoded
 
@@ -190,6 +207,88 @@ runpy.run_module(sys.argv[0],run_name='__main__')
             "stream":"cloud_archive_status","schemaVersion":1,"fields":{"listable":"listable"}}
         store.record({"listable":readable},"accessible" if readable else "missing",s._stamp(ms),
                      profile,now_ms=ms,heartbeat_ms=1)
+
+class AllQueuesTests(StatusFixture, TestCase):
+    def config(self, sections):
+        self.ini = self.root / "pvz_config.ini"
+        self.ini.write_text("""[DEFAULT]
+ENV_MODE=test
+PVZ_ID=TRAINING
+AGENT_CODE=synthetic
+[unrelated]
+password=never-print
+""" + sections, encoding="utf-8")
+
+    def report(self, rc=0):
+        before = snapshot(self.root)
+        output = self.guarded_cli("--all", rc=rc)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertNotIn("never-print", output)
+        self.assertNotIn("listable", output)
+        return {row[0]:row[1:] for row in (line.split("\t") for line in output.splitlines()[1:])}
+
+    def test_scoped_counts_mixed_failures_and_ack(self):
+        from scheduler_runner.tasks.system.health_store import HealthStore
+        health = self.root / "health.sqlite"
+        HealthStore(health, create=True, **self.bind)
+        ops = self.cloud()
+        for ms in (1000, 2000, 3000, 4000):
+            self.fill(ops, ms, readable=ms%2000==0)
+        self.fill(self.cloud("other"), 1000)
+        first, second, _ = ops.claim(5000, 3, 5000)
+        self.assertTrue(ops.settle(first["message_id"],first["lease_token"],"acked",5100,receipt_id="ok"))
+        self.assertTrue(ops.settle(second["message_id"],second["lease_token"],"quarantined",5100))
+        self.config(f"""[DELIVERY_STATUS:cloud]
+db={self.db}
+stream=cloud_archive_status
+point=point
+device=device
+[DELIVERY_STATUS:health]
+db={health}
+stream=windows_health
+point=point
+device=device
+[DELIVERY_STATUS:wrong]
+db={health}
+stream=windows_health
+point=point
+device=other
+[DELIVERY_STATUS:missing]
+db={self.root}/missing.sqlite
+stream=technical_state
+[DELIVERY_STATUS:unsafe]
+db=relative.sqlite
+stream=pvz_daily_kpi
+""")
+        rows = self.report(rc=1)
+        self.assertEqual(rows["cloud"][:4],["cloud_archive_status","1","1","1"])
+        self.assertRegex(rows["cloud"][4],r"^\d+:\d{2}:\d{2}$")
+        self.assertEqual(rows["cloud"][5],s._stamp(5100))
+        self.assertEqual(rows["health"][1:6],["0","0","0","-","-"])
+        self.assertEqual(rows["wrong"][-1],"неверная привязка")
+        self.assertEqual(rows["missing"][-1],"нет БД")
+        for name in ("wrong","missing","unsafe"):
+            self.assertEqual(rows[name][1:6],["н/д"]*5)
+
+    def test_live_wal_then_closed(self):
+        from scheduler_runner.tasks.reports.storage.kpi_sqlite_store import KPIStore
+        from scheduler_runner.tasks.reports.kpi_contract import load_profile
+        KPIStore(self.db,state_root=self.root,mode="test",agent_code="synthetic",
+                 profile=load_profile(REPO/"docs/kpi-agent/contracts/profile-v1.json"))
+        self.config(f"[DELIVERY_STATUS:kpi]\ndb={self.db}\nstream=pvz_daily_kpi\n")
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("INSERT INTO profiles VALUES(2,?)",(b"synthetic",))
+            self.assertTrue(Path(str(self.db)+"-wal").exists())
+            row=self.report(rc=1)["kpi"]
+            self.assertIn("недоступно",row[-1])
+            self.assertEqual(row[1:6],["н/д"]*5)
+            db.rollback()
+        self.assertEqual(self.report()["kpi"][1:4],["0"]*3)
+
+    def test_no_diagnostics_sections_no_discovery(self):
+        self.config("")
+        self.assertIn("Нет секций",self.guarded_cli("--all",rc=2))
+
 
 class MarksAndCliTests(StatusFixture, TestCase):
     def test_ops_ack_is_atomic_and_scope_checked_while_old_ack_unknown(self):
