@@ -4,7 +4,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from . import camera_contract as contract
-from ..reports.storage.kpi_sqlite_store import KPIStore, RecordResult, StoreError, _integer
+from ...agent.storage.shared_sqlite import RecordResult, SharedSQLiteStore, StoreError, _integer
 
 
 def _milliseconds(stamp):
@@ -13,7 +13,7 @@ def _milliseconds(stamp):
     return (delta.days*86400 + delta.seconds)*1000 + delta.microseconds//1000
 
 
-class CameraStore(KPIStore):
+class CameraStore(SharedSQLiteStore):
     """profile=None opens only the camera queue; never bootstraps or migrates."""
 
     _stream = contract.STREAM

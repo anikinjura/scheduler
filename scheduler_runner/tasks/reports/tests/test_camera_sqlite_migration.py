@@ -167,5 +167,18 @@ s.migrate_camera_schema(store,sys.argv[3])
         with self.assertRaisesRegex(ValueError,"profile_version_rebound"):
             self.camera(cc.Profile(17,tuple(wrong_paths)))
 
+    def test_camera_opens_existing_files_without_kpi_writer(self):
+        self.assertFalse(issubclass(CameraStore, storage.KPIStore))
+        probe = ("import sys; import scheduler_runner.tasks.cameras.camera_sqlite_store; "
+                 "assert 'scheduler_runner.tasks.reports.storage.kpi_sqlite_store' not in sys.modules")
+        subprocess.run([sys.executable, "-B", "-c", probe], cwd=fixtures.REPO,
+                       check=True, timeout=10)
+        missing = self.root/"missing.sqlite"
+        with self.assertRaisesRegex(storage.StoreError, "missing_existing_queue"):
+            CameraStore(missing, state_root=self.root, mode="test", agent_code="AG-1",
+                        profile=cc.V1, refresh_ms=4000)
+        self.assertFalse(missing.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

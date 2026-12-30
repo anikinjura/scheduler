@@ -1,31 +1,31 @@
 """One local SQLite database for daily KPI; trusted, dedicated local directory."""
-from contextlib import contextmanager, closing
-from dataclasses import dataclass
-import os
-from pathlib import Path
+from contextlib import closing
 import re
-import sqlite3
 from time import time_ns
 from uuid import uuid4
-from ....agent.storage import outbox as queue
+
+# Re-exported names keep the previous callers of this KPI-only module working.
+from ....agent.storage.shared_sqlite import (
+    _APPLICATION,
+    _MAX_INT,
+    _TOKEN,
+    RecordResult,
+    SharedSQLiteStore,
+    StoreError,
+    _integer,
+)
 from ....agent.storage.sqlite_backup import backup_and_verify
 from ....agent.storage.sqlite_checks import (
-    StoreError,
-    absolute_path as _absolute,
     check_integrity as _check_integrity,
+    absolute_path as _absolute,
     safe_path as _safe_path,
 )
-from ....utils.delivery.pause import save_pause
 
 from scheduler_runner.agent.identity import Installation
 
-from ..kpi_contract import CODE, canonical_bytes, canonical_profile_bytes, make_message
+from ..kpi_contract import canonical_bytes, canonical_profile_bytes, make_message
 
-_APPLICATION = {"test": 0x4B504954, "production": 0x4B504950}  # KPIT/KPIP
 _SCHEMA_VERSION = 1
-_MAX_INT = (1 << 63) - 1
-_CHECKOUT = Path(__file__).resolve().parents[4]
-_TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _DDL = (
     """CREATE TABLE binding (id INTEGER PRIMARY KEY CHECK(id=1),
          mode TEXT NOT NULL, agent_code TEXT NOT NULL)""",
@@ -140,92 +140,22 @@ _V4_INDEXES = (*_V2_INDEXES[:2],
 )
 
 
-@dataclass(frozen=True)
-class RecordResult:
-    status: str
-    revision: int
-    message_id: str | None = None
-
-
-def _integer(value, minimum=0, maximum=_MAX_INT):
-    if type(value) is not int or not minimum <= value <= maximum:
-        raise StoreError("invalid_integer")
-
-
-class KPIStore:
+class KPIStore(SharedSQLiteStore):
     """profile=None only opens an existing queue, and disables record()."""
 
     _stream = _KPI
 
     def __init__(self, db_path, *, state_root, mode, agent_code, profile=None,
                  busy_timeout_ms=1000, queue_limit=10_000, home_point=None):
-        if type(mode) is not str or mode not in _APPLICATION or not isinstance(agent_code, str) or not CODE.fullmatch(agent_code):
-            raise StoreError("invalid_storage_binding")
-        _integer(busy_timeout_ms, 1, 10_000)
-        _integer(queue_limit, 1)
-        self._profile_map = None if profile is None else canonical_profile_bytes(profile)
-        self._profile = profile
-        self.installation = Installation(mode, agent_code, home_point) if home_point is not None else None
-        self.mode, self.agent_code = mode, agent_code
-        self._application = _APPLICATION[mode]
-        self.queue_limit, self.busy_timeout_ms = queue_limit, busy_timeout_ms
-        self.root, self.path = self.validate_location(db_path, state_root=state_root)
-        exists = self._check_paths()
-        if not exists:
-            if profile is None:
-                raise StoreError("missing_existing_queue")
-            try:
-                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            except FileExistsError:
-                raise StoreError("initialization_in_progress") from None
-            os.close(fd)
-            self._initialize()
-        with closing(self._connect(read_only=True)) as db:
-            self._verify(db)
-            if profile is not None:
-                self._bind_profile(db, insert=False)
+        self._home_point = home_point
+        super().__init__(db_path, state_root=state_root, mode=mode, agent_code=agent_code,
+                         profile=profile, busy_timeout_ms=busy_timeout_ms, queue_limit=queue_limit)
 
-    @staticmethod
-    def validate_location(db_path, *, state_root):
-        """Read-only preflight; actual opens repeat validation."""
-        root, path = _absolute(state_root), _absolute(db_path)
-        # One file immediately under the dedicated root; reject DOS aliases/ADS.
-        if (path.parent != root or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.sqlite", path.name)
-                or path.is_reserved() or root == _CHECKOUT or _CHECKOUT in root.parents):
-            raise StoreError("invalid_storage_location")
-        KPIStore._validate_paths(root, path)
-        return root, path
+    def _profile_map_for(self, profile):
+        return canonical_profile_bytes(profile)
 
-    def _check_paths(self):
-        return self._validate_paths(self.root, self.path)
-
-    @staticmethod
-    def _validate_paths(root, path):
-        for p in (root, *root.parents):
-            _safe_path(p, directory=True)
-        if root.resolve() != root:
-            raise StoreError("aliased_storage_root")
-        exists = _safe_path(path, missing_ok=True)
-        for suffix in ("-wal", "-shm", "-journal"):
-            if _safe_path(path.with_name(path.name + suffix), missing_ok=True) and not exists:
-                raise StoreError("orphaned_sqlite_sidecar")
-        return exists
-
-    def _connect(self, *, read_only=False, initialize=False):
-        if not self._check_paths():
-            raise StoreError("missing_existing_queue")
-        if not initialize:
-            with self.path.open("rb") as stream:
-                header = stream.read(72)
-            application = int.from_bytes(header[68:72], "big")
-            if len(header) != 72 or header[:16] != b"SQLite format 3\0" or application not in _APPLICATION.values():
-                raise StoreError("unknown_sqlite_file")
-            if application != self._application:
-                raise StoreError("sqlite_binding_mismatch")
-        db = sqlite3.connect(self.path.as_uri() + ("?mode=ro" if read_only else "?mode=rw"),
-                             uri=True, timeout=self.busy_timeout_ms / 1000, isolation_level=None)
-        db.row_factory = sqlite3.Row
-        return db
+    def _installation_for(self, mode, agent_code):
+        return None if self._home_point is None else Installation(mode, agent_code, self._home_point)
 
     def _initialize(self):
         with closing(self._connect(initialize=True)) as db:
@@ -243,53 +173,6 @@ class KPIStore:
 
                 db.execute(f"PRAGMA application_id={self._application}")
                 db.execute(f"PRAGMA user_version={_SCHEMA_VERSION}")
-                db.commit()
-            except BaseException:
-                db.rollback()
-                raise
-
-    def _verify(self, db):
-        version = db.execute("PRAGMA user_version").fetchone()[0]
-        if (db.execute("PRAGMA application_id").fetchone()[0] != self._application or
-                version not in {_KPI:(1,2,3,4,5), _CAMERA:(2,3,4,5), "edge_capture_diagnostics":(4,5)}.get(self._stream,())):
-            raise StoreError("unsupported_sqlite_schema")
-        row = db.execute("SELECT mode,agent_code FROM binding WHERE id=1").fetchone()
-        if row is None or tuple(row) != (self.mode, self.agent_code):
-            raise StoreError("sqlite_binding_mismatch")
-        if self.installation is not None and self._home(db) != self.installation.home_point:
-            raise StoreError("installation_home_missing_or_mismatch")
-        return version
-
-    @staticmethod
-    def _home(db):
-        if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='installation_home' AND type='table'").fetchone():
-            return None
-        rows=db.execute("SELECT id,point FROM installation_home LIMIT 2").fetchall()
-        if len(rows)!=1 or rows[0][0]!=1 or not CODE.fullmatch(rows[0][1]):
-            raise StoreError("invalid_installation_home")
-        return rows[0][1]
-
-    def _scope(self, db):
-        return (" AND stream=?", (self._stream,)) if self._verify(db) >= 2 else ("", ())
-
-    def _check_queue_limit(self, db):
-        scope, params = self._scope(db)
-        if db.execute("SELECT count(*) FROM outbox WHERE state IN ('pending','leased')" + scope,
-                      params).fetchone()[0] >= self.queue_limit:
-            raise StoreError("outbox_full")
-
-    @contextmanager
-    def _write(self):
-        with closing(self._connect()) as db:
-            self._verify(db)  # verify binding before mutating this file
-            if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
-                raise StoreError("wal_unavailable")
-            db.execute("PRAGMA synchronous=FULL")
-            db.execute("PRAGMA foreign_keys=ON")
-            db.execute("BEGIN IMMEDIATE")
-            try:
-                self._verify(db)
-                yield db
                 db.commit()
             except BaseException:
                 db.rollback()
@@ -355,45 +238,6 @@ class KPIStore:
                           DO UPDATE SET observed_at=excluded.observed_at, revision=excluded.revision""",
                        (*entity, fact.observed_at, rev+1))
             return RecordResult("recorded", rev+1, str(mid))
-
-    def defer_delivery(self, until_ms):
-        with self._write() as db:
-            save_pause(db,(self._stream,),until_ms)
-
-    def claim(self, now_ms, limit, lease_ms, max_bytes=1024*1024):
-        _integer(now_ms)
-        _integer(limit, 1, 1000)
-        _integer(lease_ms, 1, _MAX_INT-now_ms)
-        _integer(max_bytes, 1)
-        with self._write() as db:
-            _, values = self._scope(db)
-            layout = queue.Layout.KPI_STREAM if values else queue.Layout.KPI_LEGACY
-            return queue.claim(db,layout,values,now_ms,limit,lease_ms,max_bytes,pause_scope=(self._stream,))
-
-    def settle(self, message_id, lease_token, outcome, now_ms, *,
-               receipt_id=None, retry_at_ms=None, error_code=None):
-        _integer(now_ms)
-        for token in (message_id, lease_token):
-            if type(token) is not str or not _TOKEN.fullmatch(token):
-                raise StoreError("invalid_queue_token")
-        if outcome not in ("acked", "pending", "quarantined"):
-            raise StoreError("invalid_settlement")
-        if outcome == "acked":
-            if type(receipt_id) is not str or not _TOKEN.fullmatch(receipt_id):
-                raise StoreError("invalid_receipt")
-        elif receipt_id is not None:
-            raise StoreError("unexpected_receipt")
-        if error_code is not None and (type(error_code) is not str or not _TOKEN.fullmatch(error_code)):
-            raise StoreError("invalid_error_code")
-        if retry_at_ms is not None:
-            _integer(retry_at_ms, now_ms)
-            if outcome != "pending":
-                raise StoreError("unexpected_retry_time")
-        with self._write() as db:
-            _, values = self._scope(db)
-            layout = queue.Layout.KPI_STREAM if values else queue.Layout.KPI_LEGACY
-            return queue.settle(db,layout,values,message_id,lease_token,outcome,now_ms,
-                                receipt_id=receipt_id,retry_at_ms=retry_at_ms,error_code=error_code)
 
 
 def migrate_camera_schema(store, backup_path):
