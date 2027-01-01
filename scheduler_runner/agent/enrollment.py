@@ -59,6 +59,31 @@ def load_enrollment(now, *, environ=None, origin=None):
 
 def from_ini(ini, now, *, origin=None):
     """Validate an already parsed trusted INI, including for offline diagnostics."""
+    return _load(ini, now, origin, reg._verify)
+
+
+def diagnostic_binding(ini, now):
+    """Only queue coordinates and a denial reason leave the diagnostic path."""
+    reason = None
+
+    def identify(*args):
+        nonlocal reason
+        profile, verified = reg._identify(*args)
+        if profile["state"] not in ("active", "revoked", "suspended") or now < reg._timestamp(profile["issuedAt"]):
+            _fail()
+        if profile["state"] != "active":
+            reason = profile["state"]
+        elif now >= reg._timestamp(profile["expiresAt"]):
+            reason = "expired"
+        return verified
+
+    site = _load(ini, now, None, identify)
+    if site is None:
+        return None
+    return site.binding, site.local.pvz_id, site.state_root, site.camera_db, reason
+
+
+def _load(ini, now, origin, verify):
     sections = ini._sections  # no inherited DEFAULT values, especially enabled
     cfg = sections.get("AGENT", {})
     enabled = cfg.get("enabled", "false").lower()
@@ -95,7 +120,7 @@ def from_ini(ini, now, *, origin=None):
         refs = {(name[11:], ref["publisher"], int(ref["secret_version"]))
                 for name, ref in sections.items() if name.startswith("CREDENTIAL:")}
         revision, digest = int(cfg["revision"]), cfg["sha256"]
-        verified = reg._verify(_path(cfg["profile"]), binding, refs, now,
+        verified = verify(_path(cfg["profile"]), binding, refs, now,
                                revision, digest, False, local)
         if (verified.revision, verified.sha256) != (revision, digest):
             _fail("profile_revision_conflict")

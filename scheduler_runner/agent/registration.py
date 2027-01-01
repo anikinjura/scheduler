@@ -52,7 +52,7 @@ class VerifiedProfile:
 
 
 def _validate_profile(profile, binding, refs):
-    if (profile["state"] != "active" or profile["timezone"] != binding.timezone
+    if (profile["timezone"] != binding.timezone
             or profile["installationId"] != binding.installation_id
             or profile["registrationId"] != binding.registration_id
             or profile["mode"] != binding.mode
@@ -219,6 +219,16 @@ def load_profile(path, binding, refs, now, *, previous_revision=None,
 
 def _verify(path, binding, refs, now, previous_revision, previous_sha256,
             first_install, local):
+    profile, verified = _identify(path, binding, refs, now, previous_revision, previous_sha256,
+                                  first_install, local)
+    if profile["state"] != "active":
+        _fail()
+    _validity(profile, now)
+    return verified
+
+
+def _identify(path, binding, refs, now, previous_revision, previous_sha256, first_install, local):
+    """Identity and canonical pin only. Does not authorize any operation."""
     binding = _binding(binding)
     refs = _references(refs)
     if not isinstance(now, datetime) or now.tzinfo is None:
@@ -240,10 +250,9 @@ def _verify(path, binding, refs, now, previous_revision, previous_sha256,
             or (local.agent_code is not None
                 and profile["agentCode"] != local.agent_code)):
         _fail()
-    _validity(profile, now)
     canonical = encode_profile(profile)
     digest = hashlib.sha256(canonical).hexdigest()
     revision = profile["configRevision"]
     _revision(revision, digest, previous_revision, previous_sha256,
               first_install)
-    return VerifiedProfile(canonical, revision, digest, tuple(enabled))
+    return profile, VerifiedProfile(canonical, revision, digest, tuple(enabled))

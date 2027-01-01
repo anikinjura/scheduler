@@ -9,7 +9,7 @@ import re
 import sys
 import time
 
-from ...agent.enrollment import from_ini
+from ...agent.enrollment import diagnostic_binding
 from ...agent.registration import local_config_path, local_identity
 from ...utils.delivery import status as s
 
@@ -132,17 +132,19 @@ def _registered_scopes(ini):
     cfg = ini._sections.get("AGENT", {})
     if cfg.get("enabled", "").lower() == "true":
         _check_file(Path(cfg["profile"]))
-    site = from_ini(ini, datetime.now(timezone.utc))
-    if site is None:
-        return
-    b = site.binding
-    if site.cameras:
-        yield "camera", site.state_root / site.camera_db, s.Scope(
-            "common", "technical_state", b.mode, b.agent_code, site.local.pvz_id)
+    info = diagnostic_binding(ini, datetime.now(timezone.utc))
+    if info is None:
+        return [], None
+    b, pvz, root, camera_db, reason = info
+    scopes = []
+    if b.cameras:
+        scopes.append(("camera", root / camera_db, s.Scope(
+            "common", "technical_state", b.mode, b.agent_code, pvz)))
     if b.health_device:
-        yield "health", site.state_root / "health.sqlite", s.Scope(
-            "health", "windows_health", b.mode, b.agent_code, site.local.pvz_id,
-            b.pickup_point_code, b.health_device)
+        scopes.append(("health", root / "health.sqlite", s.Scope(
+            "health", "windows_health", b.mode, b.agent_code, pvz,
+            b.pickup_point_code, b.health_device)))
+    return scopes, reason
 
 
 def _all():
@@ -151,16 +153,19 @@ def _all():
     ini = configparser.ConfigParser(interpolation=None)
     with path.open(encoding="utf-8-sig") as file:
         ini.read_file(file)
+    if ini._sections.get("AGENT", {}).get("enabled", "").lower() == "false":
+        print("AGENT disabled — зарегистрированные очереди отключены")
+        if not any(k.startswith("DELIVERY_STATUS:") for k in ini.sections()):
+            return 0
     identity = local_identity(ini.defaults())
     rows = []
     failed = False
     now = time.time_ns() // 1_000_000
     try:
-        scopes = list(_registered_scopes(ini))
+        scopes, reason = _registered_scopes(ini)
     except (ValueError, KeyError, OSError, s.StatusError):
-        scopes = []
-        rows.append(["AGENT", *([None] * 6), "ошибка регистрации"])
-        failed = True
+        print("AGENT: ошибка регистрации")
+        return 2
     derived = {(db, scope.stream, scope.agent, scope.point, scope.device) for _, db, scope in scopes}
     for name in ini.sections():
         if not name.startswith("DELIVERY_STATUS:"):
@@ -185,7 +190,11 @@ def _all():
             rows.append([label, *([None] * 6), "ошибка настройки"])
             failed = True
             continue
-        rows.append(_row(label, scope.stream, reading))
+        row = _row(label, scope.stream, reading)
+        if reason and (db, scope.stream, scope.agent, scope.point, scope.device) in derived:
+            row[-1] += f" — отправка запрещена ({reason})"
+            failed = True
+        rows.append(row)
         if reading["status"] not in ("waiting", "empty"):
             failed = True
     if not rows:

@@ -220,3 +220,30 @@ secret_version=1
         self.assertIn("windows_health\t1\t0\t0", output.getvalue())
         self.assertEqual({p.name: p.read_bytes() for p in (camera, self.db)}, before)
         self.broker.assert_not_called()
+
+    def test_inactive_pin_is_for_diagnostics_only(self):
+        self.invoke("collect")
+        for reason in ("expired", "revoked", "suspended"):
+            self.doc["state"] = "active" if reason == "expired" else reason
+            self.install(offset=-90000 if reason == "expired" else -60)
+            before = {p: p.read_bytes() for p in self.root.iterdir()}
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(delivery_status.main(["--all"]), 1)
+            self.assertIn("windows_health\t1\t0\t0", out.getvalue())
+            self.assertIn(f"отправка запрещена ({reason})", out.getvalue())
+            for op in ("collect", "send"):
+                with self.assertRaises(ValueError):
+                    self.invoke(op)
+            self.assertEqual(before, {p: p.read_bytes() for p in self.root.iterdir()})
+        self.broker.assert_not_called()
+
+    def test_no_inspection_without_trusted_binding(self):
+        original = self.ini.read_text(encoding="utf-8")
+        with patch.object(delivery_status.s, "inspect", side_effect=AssertionError):
+            for text in (original.replace("sha256=", "sha256=f"), original.replace("Точка-001", "other")):
+                self.write_ini(text=text)
+                self.assertEqual(delivery_status.main(["--all"]), 2)
+            self.write_ini(text=original.replace("enabled=true", "enabled=false"))
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(delivery_status.main(["--all"]), 0)
+            self.assertIn("disabled", out.getvalue())
