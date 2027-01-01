@@ -21,7 +21,8 @@ def parser():
     commands = argparse.ArgumentParser(description=__doc__)
     sub = commands.add_subparsers(dest="action", required=True)
     webdav = sub.add_parser("webdav", help="One bounded camera copy without shutdown or telemetry")
-    webdav.add_argument("ini", type=Path)
+    webdav.add_argument("ini", type=Path, nargs="?")
+    webdav.add_argument("--detailed_logs", action="store_true")
     for action in ("collect-test", "copy-production", "send"):
         command = sub.add_parser(action)
         for option in ("ini", "state-root", "db"):
@@ -156,7 +157,7 @@ def main(argv=None):
             print('{"status":"webdav_preflight_failed"}')
             return 2
         print(json.dumps(result, sort_keys=True))
-        return 0 if result["reason"] in ("copied", "skipped_by_size", "no_files") else 1
+        return 0 if result["reason"] in ("disabled", "copied", "skipped_by_size", "no_files") else 1
     if args.action == "copy-production":
         # Reject invalid explicit launch settings before calling any legacy copier.
         try:

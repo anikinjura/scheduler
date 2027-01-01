@@ -1,5 +1,6 @@
 """Local WebDAV tests with a simulated rclone."""
 from contextlib import nullcontext
+from types import SimpleNamespace
 import os
 import subprocess
 from pathlib import Path
@@ -11,7 +12,54 @@ from unittest.mock import patch
 from scheduler_runner.tasks.cameras import webdav_copy as wd
 
 
+ENABLED = """[DEFAULT]
+PVZ_ID=Точка-001
+ENV_MODE=test
+[AGENT]
+enabled=true
+point=LAB-001
+[WEBDAV_COPY]
+enabled=true
+mode=shadow
+destination=mail:shadow/LAB-001
+"""
+
+
 class WebDAVTests(unittest.TestCase):
+    def test_target_only_explicit_shadow(self):
+        from scheduler_runner import runner
+        args = SimpleNamespace(user="operator", task="WebDAVShadowCopy", detailed_logs=False, current_time=None)
+        with tempfile.TemporaryDirectory() as folder, patch.object(runner, "parse_arguments", return_value=args), \
+                patch.object(runner, "configure_logger"), patch.object(runner, "run_subprocess") as launch:
+            ini = Path(folder).resolve()/"pvz_config.ini"
+            with patch.dict(os.environ, PVZ_CONFIG_PATH=str(ini)):
+                for disabled in ("[DEFAULT]\nenabled=true\n", ENABLED.replace("enabled=true", "", 1),
+                                 ENABLED.replace("[WEBDAV_COPY]\nenabled=true", "[WEBDAV_COPY]"),
+                                 ENABLED.replace("enabled=true", "enabled=false")):
+                    ini.write_text(disabled, encoding="utf-8")
+                    self.assertEqual(wd.run()["reason"], "disabled")
+                    with self.assertRaises(SystemExit) as result:
+                        runner.main()
+                    self.assertEqual(result.exception.code, 0)
+                    launch.assert_not_called()
+                for bad in ("cameras/LAB-001", "shadow/LAB-002", "shadow/../LAB-001"):
+                    ini.write_text(ENABLED.replace("shadow/LAB-001", bad), encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        wd.runner_task(args.task)
+                ini.write_text(ENABLED, encoding="utf-8")
+                with self.assertRaises(SystemExit) as result:
+                    runner.main()
+                self.assertEqual(result.exception.code, 0)
+                self.assertEqual(launch.call_args.kwargs["args"], ["webdav", str(ini)])
+
+    def test_sharing_violation_prevents_parallel_copy(self):
+        error = OSError("sharing violation")
+        error.winerror = 32
+        with patch.dict("sys.modules", {"_winapi": unittest.mock.Mock()}) as modules:
+            modules["_winapi"].CreateFile.side_effect = error
+            with self.assertRaises(BlockingIOError), wd._exclusive(Path("rclone.conf")):
+                self.fail("overlapping transfer")
+
     def test_select_only_stable_closed_media(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -24,7 +72,9 @@ class WebDAVTests(unittest.TestCase):
                     os.utime(path, (stamp, stamp))
             with patch.object(wd.time, "sleep", lambda _: (root/"changing.mp4").write_bytes(b"growing")), \
                     patch.object(wd, "_closed", lambda p: p.name != "busy.mp4"):
-                self.assertEqual(list(wd.stable_files(root, 3, 120)), ["ready.MP4", "ready.jpg"])
+                backlog = {}
+                self.assertEqual(list(wd.stable_files(root, 3, 120, backlog=backlog)), ["ready.MP4", "ready.jpg"])
+                self.assertEqual(backlog, dict(older_than_window_files=1, older_than_window_bytes=5))
 
     def test_reject_unsafe_destinations(self):
         for bad in ("mail:", "mail:/", ":webdav:folder", "mail:../folder", "D:/camera", "--config:dir"):
@@ -35,17 +85,26 @@ class WebDAVTests(unittest.TestCase):
     def _pass(self, action):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
-            media = root / "clip.mp4"
+            source = root / "archive"
+            source.mkdir()
+            config = root / "rclone.conf"
+            config.write_text("[mail]\ntype=webdav\nurl=https://example.invalid/\n")
+            media = source / "clip.mp4"
             media.write_bytes(b"frame")
             os.utime(media, (time.time()-600,)*2)
             ini = root / "test.ini"
-            ini.write_text(f"[WEBDAV_COPY]\nsource={root}\nrclone={ini}\nconfig={ini}\n"
-                           "destination=mail:lab\ntimeout_seconds=7\n", encoding="utf-8")
+            ini.write_text(ENABLED + f"source={source}\nrclone={ini}\nconfig={config}\ntimeout_seconds=7\n",
+                           encoding="utf-8")
 
             def invoke(cmd, **kwargs):
                 self.assertEqual(kwargs["timeout"], 7)
                 self.assertEqual(kwargs["input"], b"clip.mp4\n")
-                action(media)
+                self.assertEqual(cmd[cmd.index("--bwlimit")+1], "512k")
+                self.assertIn("--immutable", cmd)
+                self.assertIn("--size-only", cmd)
+                response = action(media)
+                if isinstance(response, subprocess.CompletedProcess):
+                    return response
                 return subprocess.CompletedProcess(cmd, 0, stderr=(
                     b'{"stats":{"transfers":0,"checks":1,"errors":0,"bytes":0}}'))
 
@@ -66,6 +125,14 @@ class WebDAVTests(unittest.TestCase):
                 result = self._pass(action)
                 self.assertFalse(result["complete"])
                 self.assertEqual(result["reason"], "source_changed")
+
+    def test_conflict_and_interruption(self):
+        for rc, log, reason in ((6, b"immutable file modified", "destination_conflict"),
+                                (130, b"interrupted", "copy_error")):
+            result = self._pass(lambda _: subprocess.CompletedProcess([], rc, stderr=log))
+            self.assertFalse(result["complete"])
+            self.assertEqual(result["reason"], reason)
+            self.assertIsNone(result["copied"])
 
     def test_timeout(self):
         def expire(_):

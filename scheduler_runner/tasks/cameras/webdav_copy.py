@@ -10,6 +10,7 @@ import stat
 import subprocess
 import time
 
+from ...agent.registration import local_config_path, local_identity
 from .copy_attempt import run_attempt
 
 
@@ -41,7 +42,8 @@ def _closed(path):
     return True
 
 
-def stable_files(root, days, min_age):
+def stable_files(root, days, min_age, *, backlog=None):
+    older = older_bytes = 0
     now = time.time_ns()
     candidates = {}
 
@@ -50,14 +52,20 @@ def stable_files(root, days, min_age):
 
     for folder, dirs, files in os.walk(root, onerror=fail):
         dirs[:] = [d for d in dirs if not (Path(folder)/d).is_symlink()
-                   and not (Path(folder)/d).is_junction()]
+                   and not getattr((Path(folder)/d).lstat(), "st_file_attributes", 0)
+                   & stat.FILE_ATTRIBUTE_REPARSE_POINT]
         for name in files:
             path = Path(folder)/name
             if path.suffix.lower() not in {".jpg", ".jpeg", ".mp4"}:
                 continue
             sig = _signature(path)
-            if sig and min_age * 10**9 <= now - sig[1] <= days * 86400 * 10**9:
+            if sig and now - sig[1] > days * 86400 * 10**9:
+                older += 1
+                older_bytes += sig[0]
+            elif sig and min_age * 10**9 <= now - sig[1] <= days * 86400 * 10**9:
                 candidates[path] = sig
+    if backlog is not None:
+        backlog.update(older_than_window_files=older, older_than_window_bytes=older_bytes)
     if candidates:
         time.sleep(2)
     return {p.relative_to(root).as_posix(): sig for p, sig in sorted(candidates.items())
@@ -83,32 +91,70 @@ def _exclusive(config):
         _winapi.CloseHandle(handle)
 
 
-def run(ini):
-    if os.name != "nt":
-        raise ValueError("Windows required")
+def _settings(ini):
     settings = configparser.ConfigParser(interpolation=None)
     with ini.open(encoding="utf-8-sig") as file:
         settings.read_file(file)
-    cfg = settings["WEBDAV_COPY"]
+    # No inherited DEFAULT switches and no broker, grant or profile dependencies.
+    agent = settings._sections.get("AGENT", {})
+    cfg = settings._sections.get("WEBDAV_COPY", {})
+    if any(section.get("enabled", "").lower() != "true" for section in (agent, cfg)):
+        return None
+    local = local_identity(settings.defaults())
+    destination = _destination(cfg["destination"])
+    if (cfg["mode"] != "shadow" or not re.fullmatch(r"[A-Za-z0-9_-]+", agent["point"])
+            or destination.split(":", 1)[1] != "shadow/" + agent["point"]):
+        raise ValueError("invalid shadow prefix")
+    return cfg, local.mode
+
+
+def runner_task(name):
+    ini = local_config_path()
+    if _settings(ini) is None:
+        return None
+    return dict(name=name, user="operator", module="scheduler_runner.tasks.cameras.copy_agent",
+                args=["webdav", str(ini.absolute())], timeout=1920)
+
+
+def run(ini=None):
+    ini = ini or local_config_path()
+    settings = _settings(ini)
+    if settings is None:
+        return dict(reason="disabled", complete=False)
+    cfg, mode = settings
+    if os.name != "nt":
+        raise ValueError("Windows required")
     source, exe, config = (Path(cfg[k]) for k in ("source", "rclone", "config"))
     if not all(p.is_absolute() and p.resolve(strict=True) == p for p in (source, exe, config)):
         raise ValueError("absolute paths required")
     if not source.is_dir() or not exe.is_file() or not config.is_file():
         raise ValueError("missing copy inputs")
-    rate = cfg.getint("kib_per_second", 1024)
-    age = cfg.getint("min_age_seconds", 120)
-    days = cfg.getint("days", 3)
-    timeout = cfg.getint("timeout_seconds", 1800)
-    if not (1 <= timeout <= 86400 and 1 <= rate <= 1048576 and 60 <= age < 86400 and 1 <= days <= 30):
+    if config.is_relative_to(source) or config.samefile(ini) or config.samefile(exe):
+        raise ValueError("external rclone configuration required")
+    remote = configparser.ConfigParser(interpolation=None)
+    with config.open(encoding="utf-8-sig") as file:
+        remote.read_file(file)
+    target = remote._sections[cfg["destination"].split(":", 1)[0]]
+    if target.get("type") != "webdav" or not target.get("url"):
+        raise ValueError("WebDAV remote required")
+    if mode == "production" and (not target["url"].startswith("https://")
+                                 or not target.get("user") or not target.get("pass")):
+        raise ValueError("protected WebDAV configuration required")
+    rate = int(cfg.get("kib_per_second", 512))
+    age = int(cfg.get("min_age_seconds", 120))
+    days = int(cfg.get("days", 3))
+    timeout = int(cfg.get("timeout_seconds", 1800))
+    if not (1 <= timeout <= 1800 and rate == 512 and 60 <= age < 86400 and 1 <= days <= 30):
         raise ValueError("invalid copy limits")
     destination = cfg["destination"]
     selected = {}
+    backlog = dict(older_than_window_files=None, older_than_window_bytes=None)
     incomplete_reason = None
     transferred = 0
     exit_code = None
 
     def count(root, days):
-        selected.update(stable_files(root, days, age))
+        selected.update(stable_files(root, days, age, backlog=backlog))
         return len(selected)
 
     def upload(*, src, dst, **_):
@@ -141,6 +187,8 @@ def run(ini):
                 incomplete_reason = "source_changed"
                 raise OSError("source changed during copy")
         if proc.returncode:
+            if b"immutable file modified" in proc.stderr:
+                incomplete_reason = "destination_conflict"
             raise OSError("rclone failed")
         stats = next(row["stats"] for row in map(json.loads, reversed(proc.stderr.splitlines()))
                      if "stats" in row)
@@ -155,8 +203,9 @@ def run(ini):
                                     conflict_mode="skip", count=count, copier=upload,
                                     validate_destination=_destination,
                                     logger=logging.Logger("webdav", logging.CRITICAL+1))
+    complete = attempt.complete and attempt.reason in ("no_files", "copied", "skipped")
     reason = "skipped_by_size" if attempt.reason == "skipped" else attempt.reason
     return dict(reason=incomplete_reason or reason, selected=attempt.encountered, rclone_exit=exit_code,
-                copied=attempt.copied if attempt.complete else None,
-                skipped_by_size=attempt.skipped if attempt.complete else None,
-                complete=attempt.complete, bytes=transferred)
+                copied=attempt.copied if complete else None,
+                skipped_by_size=attempt.skipped if complete else None,
+                complete=complete, bytes=transferred, archive_verified=False, **backlog)

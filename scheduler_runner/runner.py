@@ -352,8 +352,10 @@ def main() -> None:
         # Explicit targets only. Never append registered operations to the hourly group.
         if args.user.lower() == "operator" and args.task in (
                 "RegisteredCameraCollect", "RegisteredCameraSend", "RegisteredHealthCollect", "RegisteredHealthSend",
-                "RegisteredEdgeCatchUp"):
-            if args.task.startswith("RegisteredCamera"):
+                "RegisteredEdgeCatchUp", "WebDAVShadowCopy"):
+            if args.task == "WebDAVShadowCopy":
+                from scheduler_runner.tasks.cameras.webdav_copy import runner_task
+            elif args.task.startswith("RegisteredCamera"):
                 from scheduler_runner.tasks.cameras.registered_camera import runner_task
             elif args.task == "RegisteredEdgeCatchUp":
                 from scheduler_runner.tasks.edge_capture.registered import runner_task
@@ -361,7 +363,7 @@ def main() -> None:
                 from scheduler_runner.tasks.system.health_agent import runner_task
             task = runner_task(args.task)
             if task is None:
-                print("Registration disabled")
+                print("WebDAV disabled" if args.task == "WebDAVShadowCopy" else "Registration disabled")
                 sys.exit(0)
             tasks_to_run = [task]
         

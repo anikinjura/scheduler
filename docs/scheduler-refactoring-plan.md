@@ -212,3 +212,57 @@ Native Messaging v1, ingress v2, SQLite v5 и диагностический AMQ
 на Windows. Целевой RegisteredEdgeCatchUp вызывается при входе и после смены.
 Он не входит в обычный запуск Operator. Отправка по умолчанию отключена.
 Согласование сервера, одиночный smoke и переключение ПВЗ остаются отдельными действиями.
+
+### S5 · Теневое копирование WebDAV
+
+Используется тот же `pvz_config.ini` (приоритет `PVZ_CONFIG_PATH`, затем
+`C:\tools\pvz_config.ini`). Нужны явные `[AGENT] enabled=true`, локальные
+PVZ_ID и ENV_MODE из DEFAULT и отдельное разрешение в WEBDAV_COPY.
+Регистрация у брокера и доступность RabbitMQ на копирование не влияют.
+Пример для существующего `[AGENT] point=LAB-001` с выключенной передачей архива
+
+```ini
+[WEBDAV_COPY]
+enabled=false
+mode=shadow
+source=D:\camera
+rclone=C:\tools\scheduler\bin\rclone.exe
+config=C:\tools\scheduler-state\secrets\rclone.conf
+destination=mail:shadow/LAB-001
+kib_per_second=512
+min_age_seconds=120
+days=3
+timeout_seconds=1800
+```
+
+До включения согласуйте отдельный remote и каталог `shadow/<point>` вне дерева
+штатного архива. Проверьте адрес HTTPS, доступ Оператора к portable rclone
+1.76.1 и ACL внешнего rclone.conf с параметрами WebDAV и паролем приложения.
+Ограничьте доступ к каталогу секретов. Оператору нужно создавать рядом файл
+блокировки. Все запуски используют один и тот же config. Для разрешённой
+проверки установите enabled=true в WEBDAV_COPY и запустите под Оператором
+
+```powershell
+python -m scheduler_runner.runner --user operator --task WebDAVShadowCopy
+```
+
+В обычную группу Operator задача не входит. Чтобы отключить следующие проходы,
+верните enabled=false. Один процесс, одна передача, 512 КиБ/с, тайм-аут rclone
+до 1800 с. Сводка JSON попадает в DEBUG runner. Для одного прохода с выводом
+в консоль вместо runner используйте `python -m scheduler_runner.tasks.cameras.copy_agent webdav`.
+Обе команды выполняют копирование при включённом режиме.
+
+- `copied` и `bytes` отражают передачу. `skipped_by_size` означает совпадение
+  размеров, при котором содержимое может различаться. `complete` относится
+  только к выбранным стабильным файлам. `archive_verified=false`.
+- `older_than_window_files` и `older_than_window_bytes` показывают локальные
+  файлы старше окна по mtime. Они могут уже быть в облаке. При пропуске смен
+  сверьте их до истечения локального срока хранения. При неизвестном результате
+  счётчики могут быть null.
+- После `rclone_timeout` повторите проход. Если сервер сохранил обрывок под
+  конечным именем, возможен `destination_conflict`. Сверьте размеры и SHA-256
+  скачанного файла с исходником, согласуйте восстановление отдельно.
+  Автоматической перезаписи или удаления нет.
+
+O:, CopyScript, CloudMonitor, очистка и штатное выключение остаются в работе.
+Задания Windows на этом этапе не устанавливаются.
