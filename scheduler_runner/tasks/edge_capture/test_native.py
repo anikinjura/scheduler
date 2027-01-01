@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -22,8 +23,11 @@ class NativeTests(unittest.TestCase):
         config.write_text(json.dumps(dict(mode="production" if production else "test",origin=ORIGIN,
                             db=str(self.path),stateRoot=str(self.root),agent=SCOPE.agent,
                             point=SCOPE.point,profile=SCOPE.profile)))
+        ini = self.root / "pvz_config.ini"
+        ini.write_text("[DEFAULT]\nPVZ_ID=Точка-001\nENV_MODE=test\n", encoding="utf-8")
         proc=subprocess.run([sys.executable,"-m","scheduler_runner.tasks.edge_capture.native_host",
                              "--config",str(config),origin,"--parent-window=0"],
+                            env=dict(os.environ, PVZ_CONFIG_PATH=str(ini)),
                             input=raw,capture_output=True,timeout=10)
         self.assertEqual(proc.returncode,0,proc.stderr)
         return read_frame(io.BytesIO(proc.stdout))

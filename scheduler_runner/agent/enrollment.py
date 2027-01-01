@@ -80,7 +80,7 @@ def diagnostic_binding(ini, now):
     site = _load(ini, now, None, identify)
     if site is None:
         return None
-    return site.binding, site.local.pvz_id, site.state_root, site.camera_db, reason
+    return site.binding, site.local.pvz_id, site.state_root, site.camera_db, site.edge_profile, reason
 
 
 def _load(ini, now, origin, verify):

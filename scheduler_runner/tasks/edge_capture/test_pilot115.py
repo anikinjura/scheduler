@@ -96,6 +96,43 @@ secret_version=1
         self.config.write_text(json.dumps(self.settings | changes))
         return native_host.open_config(self.config, origin)
 
+    def test_registered_edge_diagnostics(self):
+        from ..system import delivery_status
+        self.prepare()
+        self.host().commit(replace(live_batch(), scope=site.SCOPE))
+        registered.run("catch-up")
+
+        def report():
+            before = {p: p.read_bytes() for p in self.root.iterdir() if p.is_file()}
+            with redirect_stdout(io.StringIO()) as out:
+                delivery_status._all()
+            self.assertEqual(before, {p: p.read_bytes() for p in self.root.iterdir() if p.is_file()})
+            return out.getvalue()
+
+        row = "edge\tedge_capture_diagnostics\t1\t"
+        self.assertIn(row, report())
+        self.doc["state"] = "revoked"
+        self.install()
+        result = report()
+        self.assertIn(row, result)
+        self.assertIn("revoked", result)
+        for table, field in (("installation_home", "point"), ("edge_binding", "point"),
+                             ("edge_binding", "profile")):
+            with closing(sqlite3.connect(self.path)) as db:
+                original = db.execute(f"SELECT {field} FROM {table}").fetchone()[0]
+                db.execute(f"UPDATE {table} SET {field}='foreign'")
+                db.commit()
+            result = report()
+            self.assertIn("неверная привязка", result)
+            self.assertNotIn(row, result)
+            with closing(sqlite3.connect(self.path)) as db:
+                db.execute(f"UPDATE {table} SET {field}=?", (original,))
+                db.commit()
+        self.profile.write_bytes(b"{}")
+        with patch.object(delivery_status.s, "inspect") as inspect:
+            self.assertIn("ошибка регистрации", report())
+            inspect.assert_not_called()
+
     def test_isolated_chain_native_and_catch_up(self):
         camera = self.root.parent / "camera.sqlite"
         camera.write_bytes(b"untouched")

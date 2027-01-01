@@ -135,7 +135,7 @@ def _registered_scopes(ini):
     info = diagnostic_binding(ini, datetime.now(timezone.utc))
     if info is None:
         return [], None
-    b, pvz, root, camera_db, reason = info
+    b, pvz, root, camera_db, edge_profile, reason = info
     scopes = []
     if b.cameras:
         scopes.append(("camera", root / camera_db, s.Scope(
@@ -144,6 +144,10 @@ def _registered_scopes(ini):
         scopes.append(("health", root / "health.sqlite", s.Scope(
             "health", "windows_health", b.mode, b.agent_code, pvz,
             b.pickup_point_code, b.health_device)))
+    if b.edge:
+        scopes.append(("edge", root / "edge.sqlite", s.Scope(
+            "common", "edge_capture_diagnostics", b.mode, b.agent_code, pvz,
+            b.pickup_point_code, edge_profile=edge_profile)))
     return scopes, reason
 
 
@@ -177,6 +181,9 @@ def _all():
             continue
         try:
             db, scope = _configured_scope(ini._sections[name], identity)
+            if any(bound.edge_profile and (db == path or scope.stream == bound.stream)
+                   for _, path, bound in scopes):
+                continue  # Manual common scopes cannot override a registered Edge binding.
             if (db, scope.stream, scope.agent, scope.point, scope.device) not in derived:
                 scopes.append((label, db, scope))
         except (KeyError, ValueError, OSError):

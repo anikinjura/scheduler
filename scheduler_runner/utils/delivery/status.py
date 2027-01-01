@@ -31,6 +31,7 @@ class Scope:
     pvz: str = ""
     point: str = ""
     device: str = ""
+    edge_profile: str = ""
 
 
 class StatusError(ValueError):
@@ -132,6 +133,12 @@ def _read(db, scope, now_ms):
         if (not _table(db, "installation_home") or
                 db.execute("SELECT id,point FROM installation_home LIMIT 2").fetchall() != [(1, scope.pvz)]):
             raise StatusError("unknown", "binding_mismatch")
+        if scope.stream == "edge_capture_diagnostics":
+            if (db.execute("PRAGMA user_version").fetchone()[0] != 5 or
+                    not _table(db, "edge_binding") or
+                    db.execute("SELECT id,point,profile FROM edge_binding LIMIT 2").fetchall()
+                    != [(1, scope.point, scope.edge_profile)]):
+                raise StatusError("unknown", "binding_mismatch")
     # Read only queue metadata, not payload, receipt IDs, lease tokens or errors.
     # An expired but not yet reclaimed lease remains a stored leased row.
     p, l, quarantined, oldest, acks, invalid, invalid_states = db.execute(f"""SELECT
