@@ -32,15 +32,15 @@ def migrate(agent: SharedSQLiteStore, scope: Scope, backup_path, *, target_versi
              agent.agent_code==scope.agent,"edge_test_scope_required")
     _require(target_version in (3,4,5),"invalid_schema_target")
     if agent.mode != "test":
-        from . import pilot115
-        pilot115.check(agent.path, agent.root, scope, origin)
+        from . import registered
+        auth = registered.check(agent.path, agent.root, scope, origin)
     backup=Path(backup_path)
     agent.validate_location(backup,state_root=agent.root)
     _require(backup!=agent.path,"invalid_backup_location")
     with agent._write() as db:
         version=agent._verify(db)
         if agent.mode != "test":
-            _require(agent._home(db) == pilot115.LOCAL, "edge_home_mismatch")
+            _require(agent._home(db) == auth.site.local.pvz_id, "edge_home_mismatch")
         if version>=target_version:
             _edge_binding(db,scope)
             check_integrity(db)
@@ -79,11 +79,12 @@ class EdgeStore:
     """Open a bound Edge file; one short transaction per packet/segment."""
 
     def __init__(self, path, *, state_root, mode, scope, limit=30_000, metadata_limit=20_000,
-                 price_limit=30_000, provenance_limit=60_000, origin=None):
+                 price_limit=30_000, provenance_limit=60_000, origin=None, operation="collect"):
         _require(mode in ("test","production") and type(scope) is Scope,"edge_test_scope_required")
+        self.auth = None
         if mode == "production":
-            from . import pilot115
-            pilot115.check(path, state_root, scope, origin)
+            from . import registered
+            self.auth = registered.check(path, state_root, scope, origin, operation)
         _require(type(limit) is int and limit>0 and type(metadata_limit) is int and metadata_limit>0,"invalid_limit")
         self.agent=SharedSQLiteStore(path,state_root=state_root,mode=mode,agent_code=scope.agent)
         self.scope,self.limit,self.metadata_limit=scope,limit,metadata_limit
@@ -97,8 +98,8 @@ class EdgeStore:
         version = self.agent._verify(db)
         _require(version in (3,4,5),"edge_requires_v3")
         if self.agent.mode == "production":
-            from . import pilot115
-            _require(self.agent._home(db) == pilot115.LOCAL and version == 5,
+            self.auth.recheck()
+            _require(self.agent._home(db) == self.auth.site.local.pvz_id and version == 5,
                      "edge_pilot_binding")
         _edge_binding(db,self.scope)
 
@@ -139,6 +140,7 @@ class EdgeStore:
         return self._commit(batch,prices)
 
     def _commit(self,batch,prices):
+        _require(not self.auth or self.auth.operation == "collect", "edge_collect_disabled")
         self._check(batch,"live")
         objective=dict(rows=[(r.kind,r.key,r.day,r.data.decode("ascii")) for r in batch.rows],
                        duplicates=batch.duplicates)

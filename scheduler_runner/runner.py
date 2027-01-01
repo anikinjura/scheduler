@@ -351,9 +351,12 @@ def main() -> None:
         tasks_to_run = filter_tasks(SCHEDULE, args.user, args.task)
         # Explicit targets only. Never append registered operations to the hourly group.
         if args.user.lower() == "operator" and args.task in (
-                "RegisteredCameraCollect", "RegisteredCameraSend", "RegisteredHealthCollect", "RegisteredHealthSend"):
+                "RegisteredCameraCollect", "RegisteredCameraSend", "RegisteredHealthCollect", "RegisteredHealthSend",
+                "RegisteredEdgeCatchUp"):
             if args.task.startswith("RegisteredCamera"):
                 from scheduler_runner.tasks.cameras.registered_camera import runner_task
+            elif args.task == "RegisteredEdgeCatchUp":
+                from scheduler_runner.tasks.edge_capture.registered import runner_task
             else:
                 from scheduler_runner.tasks.system.health_agent import runner_task
             task = runner_task(args.task)

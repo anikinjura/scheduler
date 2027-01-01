@@ -67,6 +67,16 @@ def serve_one(source, sink, get_store):
         if type(body) is dict and type(body.get("batchId")) is str and UUID.fullmatch(body["batchId"]):
             batch_id=body["batchId"]
         store=get_store()
+        if store.auth:
+            from datetime import datetime, timedelta, timezone
+            from .ingress import require
+            latest = datetime.now(timezone.utc) + timedelta(seconds=30)
+            events = body.get("events") if type(body) is dict else None
+            require(type(events) is list, "invalid_request")
+            for event in events:
+                require(type(event) is dict and type(event.get("at")) is str
+                        and store.auth.live_since <= datetime.fromisoformat(event["at"]) <= latest,
+                        "outside_live")
         if type(body) is dict and type(body.get("ingressVersion")) is int and body["ingressVersion"]==2:
             packet,prices=priced_live_document(body,store.scope)
             result=store.commit_prices(packet,prices)
@@ -92,7 +102,9 @@ def serve_one(source, sink, get_store):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config",required=True)
+    mode=parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--config")
+    mode.add_argument("--registered",action="store_true")
     parser.add_argument("origin")
     parser.add_argument("--parent-window",default="0")
     args=parser.parse_args()
@@ -101,6 +113,9 @@ def main():
         import os
         for stream in (sys.stdin,sys.stdout):
             msvcrt.setmode(stream.fileno(),os.O_BINARY)
+    if args.registered:
+        from .registered import open_registered
+        return serve_one(sys.stdin.buffer,sys.stdout.buffer,lambda:open_registered("collect",args.origin))
     return serve_one(sys.stdin.buffer,sys.stdout.buffer,lambda:open_config(args.config,args.origin))
 
 

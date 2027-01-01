@@ -61,7 +61,10 @@ def dummy_schedule(monkeypatch):
     monkeypatch.setattr(runner, "should_run_now", lambda task, now: task["name"] == "TaskA")
     # run_subprocess: True для tasks.dummy, False для остальных
     monkeypatch.setattr(runner, "run_subprocess", lambda **kwargs: kwargs["script_name"] == "tasks.dummy")
-    return tasks
+    # Тесты main присваивают функции напрямую. Восстановить их перед следующей группой.
+    with mock.patch.multiple(runner, filter_tasks=runner.filter_tasks, execute_task=runner.execute_task,
+                             parse_arguments=runner.parse_arguments, configure_logger=runner.configure_logger):
+        yield tasks
 
 
 def test_filter_tasks_case_insensitive(dummy_schedule):

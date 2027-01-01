@@ -31,20 +31,24 @@ class _Queue(SharedSQLiteStore):
 
 
 class SummaryStore(EdgeStore):
-    def __init__(self,path,*,state_root,mode,scope,queue_limit=10_000,origin=None):
-        super().__init__(path,state_root=state_root,mode=mode,scope=scope,origin=origin)
+    def __init__(self,path,*,state_root,mode,scope,queue_limit=10_000,origin=None,operation="collect"):
+        super().__init__(path,state_root=state_root,mode=mode,scope=scope,origin=origin,operation=operation)
         self.queue=_Queue(path,state_root=state_root,mode=mode,agent_code=scope.agent,queue_limit=queue_limit)
         with closing(self.queue._connect(read_only=True)) as db:
             _require(self.queue._verify(db) in (4,5),"edge_requires_v4")
 
     def build(self,day,source,profile,*,wait_seconds=300,now=None,preview=False):
         if self.agent.mode == "production":
+            _require(self.auth.operation == "collect" and wait_seconds == 300 and not preview,
+                     "edge_collect_disabled")
             from .amqp_transport import _trusted_profile
             _trusted_profile(profile)
         _require(type(source) is str and source in SOURCES,"invalid_source")
         _require(type(wait_seconds) is int and 0<=wait_seconds<=86400,"invalid_wait")
         now=datetime.now(timezone.utc) if now is None else now
         start,end=window(day)
+        if self.auth:
+            _require(now <= datetime.now(timezone.utc), "window_open")
         _require(now>=datetime.fromisoformat(end[:-1]+"+00:00")+timedelta(seconds=wait_seconds),"window_open")
         key=entity(self.scope,source,day)
         mapping=profile_bytes(profile)
