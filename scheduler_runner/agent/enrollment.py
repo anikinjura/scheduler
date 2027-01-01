@@ -54,7 +54,11 @@ def load_enrollment(now, *, environ=None, origin=None):
     Pass the actual browser origin on Native Messaging calls. Credential references
     are (stream, publisher, secretVersion), not paths or secret material.
     """
-    ini = reg._read_ini(environ)
+    return from_ini(reg._read_ini(environ), now, origin=origin)
+
+
+def from_ini(ini, now, *, origin=None):
+    """Validate an already parsed trusted INI, including for offline diagnostics."""
     sections = ini._sections  # no inherited DEFAULT values, especially enabled
     cfg = sections.get("AGENT", {})
     enabled = cfg.get("enabled", "false").lower()

@@ -34,6 +34,8 @@ from scheduler_runner.agent.paths import local_path
 
 
 class HealthStore:
+    before_claim = None
+
     def __init__(self, path, *, root, mode, agent, point, device, pvz, create=False):
         self.root, self.path=Path(root), local_path(root,path)
         if mode not in ("test","production") or not all(type(v) is str and c.CODE.fullmatch(v)
@@ -136,6 +138,8 @@ class HealthStore:
 
     def claim(self, now_ms, limit, lease_ms, max_bytes=65536):
         with self._write() as db:
+            if self.before_claim is not None:
+                self.before_claim(db)
             layout, values = queue.Layout.HEALTH, ()
             return queue.claim(db,layout,values,now_ms,limit,lease_ms,max_bytes,pause_scope=(c.STREAM,))
 

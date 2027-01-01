@@ -2,10 +2,10 @@
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
-import os
 from zoneinfo import ZoneInfo
 import time
 
+from ...agent.credentials import publisher_password
 from ...agent.identity import Installation
 from ...agent.enrollment import load_enrollment
 from ...agent.registration import local_config_path
@@ -47,17 +47,6 @@ def runner_task(name):
         return None
     return dict(name=name, user="operator", module="scheduler_runner.tasks.cameras.camera_agent",
                 args=["registered", operation, "--ini", str(ini)], timeout=90)
-
-
-def _password(path):
-    safe_path(path)
-    if os.name == "posix" and path.stat().st_mode & 0o077:
-        raise ValueError("private secret file required")
-    with path.open(encoding="utf-8") as file:
-        password = file.read(4097).rstrip("\r\n")
-    if not 0 < len(password) <= 4096 or not password.isprintable():
-        raise ValueError("invalid secret")
-    return password
 
 
 def run(ini, operation):
@@ -103,7 +92,7 @@ def run(ini, operation):
     secret = root / f'{grant["publisher"]}-v{grant["secretVersion"]}.secret'
     transport = CameraAMQPTransport(
         host="127.0.0.1", port=site.port, vhost=binding.vhost, exchange=binding.exchange,
-        routing_key=grant["routingKey"], user=grant["publisher"], password=_password(secret),
+        routing_key=grant["routingKey"], user=grant["publisher"], password=publisher_password(secret),
         assignments=assignments, not_before_ms=_observed_ms(profile["issuedAt"]))
 
     def guard(db):

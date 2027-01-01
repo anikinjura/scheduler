@@ -1,6 +1,7 @@
 """Local queue diagnostics (--all) or one offline wire preview."""
 import argparse
 import configparser
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import re
 import sys
 import time
 
+from ...agent.enrollment import from_ini
 from ...agent.registration import local_config_path, local_identity
 from ...utils.delivery import status as s
 
@@ -126,6 +128,23 @@ def _row(label, stream, reading):
     return [label, stream, *counts, age, ack, state]
 
 
+def _registered_scopes(ini):
+    cfg = ini._sections.get("AGENT", {})
+    if cfg.get("enabled", "").lower() == "true":
+        _check_file(Path(cfg["profile"]))
+    site = from_ini(ini, datetime.now(timezone.utc))
+    if site is None:
+        return
+    b = site.binding
+    if site.cameras:
+        yield "camera", site.state_root / site.camera_db, s.Scope(
+            "common", "technical_state", b.mode, b.agent_code, site.local.pvz_id)
+    if b.health_device:
+        yield "health", site.state_root / "health.sqlite", s.Scope(
+            "health", "windows_health", b.mode, b.agent_code, site.local.pvz_id,
+            b.pickup_point_code, b.health_device)
+
+
 def _all():
     path = local_config_path()
     _check_file(path)
@@ -136,6 +155,13 @@ def _all():
     rows = []
     failed = False
     now = time.time_ns() // 1_000_000
+    try:
+        scopes = list(_registered_scopes(ini))
+    except (ValueError, KeyError, OSError, s.StatusError):
+        scopes = []
+        rows.append(["AGENT", *([None] * 6), "ошибка регистрации"])
+        failed = True
+    derived = {(db, scope.stream, scope.agent, scope.point, scope.device) for _, db, scope in scopes}
     for name in ini.sections():
         if not name.startswith("DELIVERY_STATUS:"):
             continue
@@ -146,6 +172,13 @@ def _all():
             continue
         try:
             db, scope = _configured_scope(ini._sections[name], identity)
+            if (db, scope.stream, scope.agent, scope.point, scope.device) not in derived:
+                scopes.append((label, db, scope))
+        except (KeyError, ValueError, OSError):
+            rows.append([label, *([None] * 6), "ошибка настройки"])
+            failed = True
+    for label, db, scope in scopes:
+        try:
             _local(db)
             reading = s.inspect(db.parent, db, scope, now_ms=now)
         except (KeyError, ValueError, OSError):
@@ -167,7 +200,7 @@ def _all():
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__,
         epilog="Настройка и примеры: docs/pvz-maintenance/TZ-03/RUNTIME.md")
-    parser.add_argument("--all", action="store_true", help="все секции DELIVERY_STATUS:имя в pvz_config.ini")
+    parser.add_argument("--all", action="store_true", help="зарегистрированные камеры, Health и секции DELIVERY_STATUS:имя")
     for name in ("ini","state-root","db","profile"):
         parser.add_argument("--"+name,type=Path)
     args=parser.parse_args(argv)

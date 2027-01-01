@@ -88,9 +88,14 @@ python -B -m unittest discover -s tests -p test_registered_camera.py -v
 
 ### Ручной запуск с выданной тестовой регистрацией
 
-Используйте выделенную папку внутри системного временного каталога. В ней должны быть существующая тестовая `agent.sqlite` версии 2–5, `archives` с синтетическим архивом, `pvz_config.ini` и выданный через доверенный канал `registration.json`. Для отправки нужен отдельный файл `<publisher>-v<secretVersion>.secret` в той же папке. Одна строка UTF-8 без BOM, доступ только учётной записи теста (на POSIX права 600). Не храните пароль в INI или репозитории.
+Создайте отдельную установку. Для примера ниже предполагается существующая
+`C:\lab\state\camera.sqlite` v2–v5 с привязкой к локальному имени `Точка-001`.
+Для уже существующей `agent.sqlite` укажите `camera_db=agent.sqlite`. Не создавайте
+вторую очередь. В режиме test синтетические архивы должны быть внутри state_root.
 
-Пример для одной камеры. Замените идентификаторы, ревизию, канонический SHA-256 и порт на подтверждённые значения установки. Хеш сверяет содержимое, доверие к источнику обеспечивается отдельно.
+В доверенном `pvz_config.ini` замените значения на подтверждённые для установки.
+Профиль v1 выдаётся отдельно. SHA-256 сверяет содержимое, доверие к источнику
+обеспечивается при установке.
 
 ```ini
 [DEFAULT]
@@ -98,31 +103,66 @@ ENV_MODE=test
 PVZ_ID=Точка-001
 AGENT_CODE=lab-agent-a
 
-[CAMERA_AMQP]
+[AGENT]
+enabled=true
 installation_id=inst-lab-a-0001
 registration_id=reg-lab-a-0001
 point=LAB-001
-vhost=dot-register-lab-v1
-device=lab001-unv-001
-camera_id=unv1
-uid=fixture
-publisher=lab-agent-a.camera.recording
-secret_version=1
+timezone=Europe/Moscow
+state_root=C:\lab\state
+camera_db=camera.sqlite
+profile=C:\lab\registration.json
 revision=1
 sha256=<канонический SHA-256 принятого профиля>
+vhost=dot-register-lab-v1
 port=15683
+
+[CAMERA_ROOTS]
+local=C:\lab\state\archives
+
+[CAMERA:unv1]
+device=lab001-unv-001
+source=local_archive
+uid=fixture
+root=local
+
+[CREDENTIAL:technical_state]
+publisher=lab-agent-a.camera.recording
+secret_version=1
+
+[HEALTH]
+device=lab001-pc
+
+[CREDENTIAL:windows_health]
+publisher=lab-agent-a.windows_health
+secret_version=1
 ```
 
-Профиль должен содержать ровно одно разрешение technical_state для local_archive, cameraRecordingFresh, camera.recording и указанной камеры. Зона Europe/Moscow, exchange pvz.telemetry. Обязательное поле `vhost` задайте в секции `[CAMERA_AMQP]` по доверенным данным установки. Оно должно точно совпадать с профилем. Значения по умолчанию нет.
+Пример рассчитан на профиль с камерой и Health. Для профиля только с камерой
+уберите обе секции Health. Все назначения и версии секретов должны совпадать
+с профилем. Для другой камеры добавьте отдельную секцию `[CAMERA:имя]`
+с префиксом unv или xiaomi и соответствующий корень. Локальный сканер принимает
+только local_archive. Для первой камеры путь внутри archives —
+`unv_camera/fixture/YYYYMMDD/HH` по Москве.
 
-В SQLite поле `installation_home.point` должно совпадать с локальным `PVZ_ID` и `localPvzId` профиля (здесь `Точка-001`). При отсутствии привязки запуск запрещён. Внешний код `point` проверяется по `pickupPointCode` профиля и передаётся в сообщении (здесь `LAB-001`).
-
-Используйте уже разрешённый локальный туннель. Для примера путь к архиву равен `archives/unv_camera/fixture/YYYYMMDD/HH` по Москве.
+Секрет каждого издателя лежит в state_root под именем
+`<publisher>-v<secretVersion>.secret`. Одна строка UTF-8 без BOM, доступ только
+учётной записи теста (на POSIX права 600). Используйте отдельные назначения
+и действующий туннель к брокеру через 127.0.0.1. Для тестового сбора Health
+положите синтетический результат Windows probe в `state_root\health-probe.json`.
+В production используется штатный probe с правами Оператора.
 
 ```powershell
-$ini = Join-Path $env:TEMP 'camera-lab\pvz_config.ini'
-python -B -m scheduler_runner.tasks.cameras.camera_agent registered collect --ini $ini
-python -B -m scheduler_runner.tasks.cameras.camera_agent registered send --ini $ini
+$env:PVZ_CONFIG_PATH = 'C:\lab\pvz_config.ini'
+python -B -m scheduler_runner.runner --user operator --task RegisteredCameraCollect
+python -B -m scheduler_runner.runner --user operator --task RegisteredCameraSend
+python -B -m scheduler_runner.runner --user operator --task RegisteredHealthCollect
+python -B -m scheduler_runner.runner --user operator --task RegisteredHealthSend
+python -B -m scheduler_runner.tasks.system.delivery_status --all
 ```
 
-Сбор и отправка проверяют соответствующий флаг независимо. Сбор проверяет свежесть по одному файлу, повтор неизменного состояния через час, срок актуальности два часа. Отправка выполняет один цикл Sender с лимитом 1. При недоступном брокере повторите только send после срока повтора. ACK означает подтверждение RabbitMQ. При чужом назначении среди pending/leased отправка останавливается до аренды. Этот сценарий рассчитан на одну принятую ревизию и наблюдения с момента issuedAt. Продление профиля и перенос накопленных наблюдений между ревизиями здесь не проверяются.
+Это отдельные вызовы без установки расписания. Разрешения collect и send
+проверяются независимо. Одна отправка обрабатывает до одного сообщения.
+ACK подтверждает приём брокером. Чужое назначение или наблюдение вне текущего
+окна регистрации блокирует выдачу lease для всего соответствующего потока.
+При смене ревизии без смены окна сохранённые пакеты проходят повторную проверку.

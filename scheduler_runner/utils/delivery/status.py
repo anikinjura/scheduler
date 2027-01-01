@@ -128,6 +128,10 @@ def _read(db, scope, now_ms):
         raise StatusError("unknown","unsupported_schema")
     if db.execute(query).fetchall()!=[expected]:
         raise StatusError("unknown","binding_mismatch")
+    if scope.family == "common" and scope.pvz:
+        if (not _table(db, "installation_home") or
+                db.execute("SELECT id,point FROM installation_home LIMIT 2").fetchall() != [(1, scope.pvz)]):
+            raise StatusError("unknown", "binding_mismatch")
     # Read only queue metadata, not payload, receipt IDs, lease tokens or errors.
     # An expired but not yet reclaimed lease remains a stored leased row.
     p, l, quarantined, oldest, acks, invalid, invalid_states = db.execute(f"""SELECT

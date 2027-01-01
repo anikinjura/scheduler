@@ -1,4 +1,4 @@
-"""Explicit Windows health CLI; never invoked by Scheduler registration."""
+"""Windows health CLI and opt-in registered operations."""
 import argparse
 import configparser
 from contextlib import redirect_stdout
@@ -17,7 +17,8 @@ from . import health_contract as c
 from .health_store import HealthStore
 from scheduler_runner.agent.paths import local_path
 from ...utils.delivery.https_transport import LoopbackTransport
-from ...utils.delivery.sender import Sender
+from ...utils.delivery.sender import Sender, Policy, Response
+from ...agent.registration import local_config_path
 
 
 def load_config(path):
@@ -125,6 +126,97 @@ def collect_probe(args, mode, zone):
             os.environ["PVZ_CONFIG_PATH"]=old
 
 
+def _authorize(ini, operation):
+    from ...agent.enrollment import load_enrollment
+    from ...agent.storage.sqlite_checks import safe_path
+
+    if not ini.is_absolute():
+        raise ValueError("absolute_health_ini_required")
+    safe_path(ini)
+    site = load_enrollment(utc_now(), environ={"PVZ_CONFIG_PATH": str(ini)})
+    if site is None:
+        return None
+    if not site.permits(operation, c.STREAM, device=site.binding.health_device):
+        raise ValueError("health_operation_disabled")
+    if operation == "send" and site.port is None:
+        raise ValueError("health_port_required")
+    return site
+
+
+def runner_task(name):
+    operation = {"RegisteredHealthCollect": "collect", "RegisteredHealthSend": "send"}[name]
+    ini = local_config_path()
+    if _authorize(ini, operation) is None:
+        return None
+    return dict(name=name, user="operator", module="scheduler_runner.tasks.system.health_agent",
+                args=["registered", operation, "--ini", str(ini)], timeout=120)
+
+
+def _registered(args):
+    from ...agent.credentials import publisher_password
+    from .health_amqp_transport import HealthAMQPTransport
+    from .health_store import timestamp_ms
+
+    ini = args.ini or local_config_path()
+    site = _authorize(ini, args.operation)
+    if site is None:
+        return {"status": "disabled"}
+    root, b = site.state_root, site.binding
+    path = local_path(root, root / "health.sqlite")
+    opts = dict(root=root, mode=b.mode, pvz=site.local.pvz_id, agent=b.agent_code,
+                point=b.pickup_point_code, device=b.health_device)
+    registration = json.loads(site.profile.canonical)
+    cfg = c.profile(c.strict_json(read_limited(
+        Path(__file__).resolve().parents[3] / "docs/health-agent/contracts/profile-v1.json", 8192)))
+    start, end = (timestamp_ms(registration[k]) for k in ("issuedAt", "expiresAt"))
+
+    def recheck():
+        if _authorize(ini, args.operation) != site:
+            raise ValueError("health_registration_changed")
+
+    if args.operation == "collect":
+        if path.exists():
+            HealthStore(path, **opts)
+        zone = timezone(timedelta(hours=3)) if b.timezone == "Europe/Moscow" else ZoneInfo(b.timezone)
+        probe = argparse.Namespace(ini=ini, state_root=root,
+                                   fixture=root / "health-probe.json" if b.mode == "test" else None)
+        snapshot = collect_probe(probe, b.mode, zone)
+        if not start <= timestamp_ms(snapshot[0]) < end:
+            raise ValueError("health_outside_registration")
+        recheck()
+        store = HealthStore(path, create=True, **opts)
+        return {"status": store.record(snapshot, cfg, time.time_ns()//1_000_000, 86_400_000),
+                "reason": snapshot[2]}
+
+    store = HealthStore(path, **opts)
+    grant, = (g for g in registration["grants"] if g["stream"] == c.STREAM)
+    secret = root / f'{grant["publisher"]}-v{grant["secretVersion"]}.secret'
+    transport = HealthAMQPTransport(
+        host="127.0.0.1", port=site.port, vhost=b.vhost, exchange=b.exchange,
+        routing_key=grant["routingKey"], user=grant["publisher"], password=publisher_password(secret),
+        profile=cfg, agent=b.agent_code, point=b.pickup_point_code, device=b.health_device)
+
+    def guard(db):
+        for mid, revision, raw in db.execute(
+                "SELECT message_id,revision,payload FROM outbox WHERE state IN ('pending','leased')"):
+            wire = c.strict_json(raw)
+            if (transport._validate(wire) != (raw, mid) or wire["revision"] != revision
+                    or not start <= timestamp_ms(wire["observedAt"]) < end):
+                raise ValueError("unapproved_health_backlog")
+        recheck()
+
+    def publish(body, *, timeout_ms):
+        try:
+            recheck()
+        except (ValueError, KeyError, OSError, RuntimeError):
+            return Response(403)
+        return transport(body, timeout_ms=timeout_ms)
+
+    store.before_claim = guard
+    sender = Sender(store, publish, lambda: time.time_ns()//1_000_000, policy=Policy(limit=1))
+    return {"status": "cycle", **sender.cycle()}
+
+
 def parser():
     p=argparse.ArgumentParser(description=__doc__)
     subs=p.add_subparsers(dest="action",required=True)
@@ -140,10 +232,16 @@ def parser():
             cmd.add_argument("--url",required=True)
             cmd.add_argument("--token-file",required=True,type=Path)
             cmd.add_argument("--trust-file",required=True,type=Path)
+    registered = subs.add_parser("registered")
+    registered.add_argument("operation", choices=("collect", "send"))
+    registered.add_argument("--ini", type=Path)
+    registered.add_argument("--detailed_logs", action="store_true")
     return p
 
 
 def execute(args):
+    if args.action == "registered":
+        return _registered(args)
     # No production operation without an explicit, real local INI/state root.
     ini=args.ini
     if not ini.is_absolute() or ini.resolve()!=ini or ini.is_symlink() or not ini.is_file():
@@ -185,6 +283,8 @@ def main():
         print(json.dumps({"status":"rejected_or_error","reason":"health_configuration_probe_or_storage"}))
         return 2
     print(json.dumps(result,sort_keys=True))
+    if args.action == "registered":
+        return int(bool(result.get("paused") or result.get("pending") or result.get("stale_settlement")))
     return 0
 
 
