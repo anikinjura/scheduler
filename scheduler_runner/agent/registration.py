@@ -172,6 +172,10 @@ def _ini_value(values, key):
 
 def read_local_config(environ=None):
     """Read the existing INI in place; never create, rewrite or export it."""
+    return local_identity(_read_ini(environ).defaults())
+
+
+def _read_ini(environ):
     try:
         text = local_config_path(environ).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError, ValueError):
@@ -181,7 +185,7 @@ def read_local_config(environ=None):
         parser.read_string(text)
     except ParserError:
         raise ProfileError("invalid_local_binding") from None
-    return local_identity(parser.defaults())
+    return parser
 
 
 def local_identity(defaults):
@@ -209,6 +213,12 @@ def load_profile(path, binding, refs, now, *, previous_revision=None,
     Supply a trusted UTC now and the revision/digest for this registration.
     Only a genuinely new installation may pass first_install=True.
     """
+    return _verify(path, binding, refs, now, previous_revision, previous_sha256,
+                   first_install, read_local_config(environ))
+
+
+def _verify(path, binding, refs, now, previous_revision, previous_sha256,
+            first_install, local):
     binding = _binding(binding)
     refs = _references(refs)
     if not isinstance(now, datetime) or now.tzinfo is None:
@@ -225,7 +235,6 @@ def load_profile(path, binding, refs, now, *, previous_revision=None,
         raise ProfileError("invalid_agent_profile") from None
     profile = parse_profile(raw)
     enabled = _validate_profile(profile, binding, refs)
-    local = read_local_config(environ)
     if (profile["mode"] != local.mode
             or profile["localPvzId"] != local.pvz_id
             or (local.agent_code is not None
