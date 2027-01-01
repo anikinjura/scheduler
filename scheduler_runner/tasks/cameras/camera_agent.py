@@ -135,9 +135,10 @@ def _parser():
         sub = subs.add_parser(action)
         for arg in ("ini", "manifest", "state-root", "db", extra):
             sub.add_argument("--" + arg, required=True)
-    registered = subs.add_parser("registered", help="one registered test camera, existing SQLite")
+    registered = subs.add_parser("registered", help="registered cameras, existing SQLite")
     registered.add_argument("operation", choices=("collect", "send"))
-    registered.add_argument("--ini", required=True, type=Path)
+    registered.add_argument("--ini", type=Path)
+    registered.add_argument("--detailed_logs", action="store_true")
     return parser
 
 
@@ -150,6 +151,9 @@ def main(argv=None):
         except (ValueError, KeyError, OSError, INIError, sqlite3.Error, ImportError, RuntimeError):
             _emit("rejected", reason="registered_camera_unavailable")
             return 2
+        if result is None:
+            _emit("disabled")
+            return 0
         _emit("collected" if args.operation == "collect" else "cycle", **result)
         return int(bool(result.get("paused") or result.get("pending") or result.get("stale_settlement")))
     inputs = (args.ini, args.manifest, args.profile if args.action == "collect" else args.route)

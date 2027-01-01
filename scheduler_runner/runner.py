@@ -349,6 +349,14 @@ def main() -> None:
 
         # Фильтруем задачи по пользователю и имени задачи            
         tasks_to_run = filter_tasks(SCHEDULE, args.user, args.task)
+        # Explicit targets only. Never append camera operations to the hourly group.
+        if args.user.lower() == "operator" and args.task in ("RegisteredCameraCollect", "RegisteredCameraSend"):
+            from scheduler_runner.tasks.cameras.registered_camera import runner_task
+            task = runner_task(args.task)
+            if task is None:
+                print("Registered cameras disabled")
+                sys.exit(0)
+            tasks_to_run = [task]
         
         # Сортируем задачи по возрастанию времени выполнения
         tasks_to_run = sort_tasks_by_time(tasks_to_run)

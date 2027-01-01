@@ -1,19 +1,18 @@
-"""One local-archive grant in a dedicated temporary test installation."""
-from configparser import ConfigParser, Error as IniError
+"""One registered camera operation over an existing bound SQLite queue."""
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
 import os
-from pathlib import Path
-import tempfile
+from zoneinfo import ZoneInfo
 import time
 
 from ...agent.identity import Installation
-from ...agent.registration import LocalBinding, load_profile, local_identity
+from ...agent.enrollment import load_enrollment
+from ...agent.registration import local_config_path
 from ...agent.storage.sqlite_checks import safe_path
 from ...utils.delivery.sender import Policy, Response, Sender
 from . import camera_contract as contract
-from .camera_amqp_transport import CameraAMQPTransport
+from .camera_amqp_transport import CameraAMQPTransport, _observed_ms
 from .camera_sqlite_store import CameraStore
 from .structured_scan import LocalCamera, scan_local_archive
 
@@ -23,32 +22,31 @@ def _now():
 
 
 def _authorize(ini, operation):
+    if not ini.is_absolute() or operation not in ("collect", "send"):
+        raise ValueError("invalid camera operation")
     safe_path(ini)
-    config = ConfigParser(interpolation=None)
-    with ini.open(encoding="utf-8") as file:
-        config.read_file(file)
-    site = local_identity(config.defaults())
-    if site.mode != "test" or not site.agent_code or operation not in ("collect", "send"):
-        raise ValueError("explicit test registration required")
-    cfg = config._sections["CAMERA_AMQP"]
-    device = cfg["device"]
-    binding = LocalBinding(cfg["installation_id"], cfg["registration_id"], site.mode,
-                           site.agent_code, cfg["point"], cfg["vhost"], "pvz.telemetry",
-                           cameras=frozenset({(device, "local_archive")}))
-    refs = {(contract.STREAM, cfg["publisher"], int(cfg["secret_version"]))}
-    path = ini.with_name("registration.json")
-    safe_path(path)
-    verified = load_profile(path, binding, refs, _now(),
-                            previous_revision=int(cfg["revision"]), previous_sha256=cfg["sha256"],
-                            environ={"PVZ_CONFIG_PATH": str(ini)})
-    # A new revision needs explicit local acceptance, including its secret reference.
-    if verified.revision != int(cfg["revision"]) or verified.sha256 != cfg["sha256"]:
-        raise ValueError("unapproved revision")
-    profile = json.loads(verified.canonical)
-    grant, = profile["grants"]
-    if not grant[operation]:
-        raise ValueError("operation disabled")
-    return cfg, profile, grant
+    site = load_enrollment(_now(), environ={"PVZ_CONFIG_PATH": str(ini)})
+    if site is None:
+        return None
+    if any(not c.name.startswith(("unv", "xiaomi")) or c.source != "local_archive"
+           for c in site.cameras):
+        raise ValueError("unsupported camera assignment")
+    if site.local.mode == "test" and any(site.state_root not in c.root.parents for c in site.cameras):
+        raise ValueError("test archives must stay inside the test installation")
+    allowed = tuple(c for c in site.cameras if site.permits(
+        operation, contract.STREAM, device=c.device, source=c.source))
+    if not allowed or (operation == "send" and site.port is None):
+        raise ValueError("operation unavailable")
+    return site, allowed
+
+
+def runner_task(name):
+    operation = {"RegisteredCameraCollect": "collect", "RegisteredCameraSend": "send"}[name]
+    ini = local_config_path()
+    if _authorize(ini, operation) is None:
+        return None
+    return dict(name=name, user="operator", module="scheduler_runner.tasks.cameras.camera_agent",
+                args=["registered", operation, "--ini", str(ini)], timeout=90)
 
 
 def _password(path):
@@ -63,62 +61,71 @@ def _password(path):
 
 
 def run(ini, operation):
-    root = ini.parent
-    temp = Path(tempfile.gettempdir()).resolve()
-    if not ini.is_absolute() or temp not in root.parents:
-        raise ValueError("dedicated test directory required")
-    _, db = CameraStore.validate_location(root / "agent.sqlite", state_root=root)
+    ini = local_config_path() if ini is None else ini
     settings = _authorize(ini, operation)
-    cfg, profile, grant = settings
-    scope = grant["scope"]
-    store = CameraStore(db, state_root=root, mode="test", agent_code=scope["agentCode"],
-                        profile=contract.V1, refresh_ms=3600000)
-    # SharedSQLiteStore verifies this local binding again under each write lock.
-    # The external pickupPointCode belongs to the grant and the wire message.
-    store.installation = Installation(profile["mode"], profile["agentCode"], profile["localPvzId"])
-    assignment = tuple(scope[key] for key in contract.SCOPE)
+    if settings is None:
+        return None
+    site, allowed = settings
+    binding, root = site.binding, site.state_root
+    store = CameraStore(root / site.camera_db, state_root=root, mode=binding.mode,
+                        agent_code=binding.agent_code, profile=contract.V1, refresh_ms=3600000)
+    store.installation = Installation(binding.mode, binding.agent_code, site.local.pvz_id)
     with closing(store._connect(read_only=True)) as conn:
         store._verify(conn)
-        # A camera claim is stream-wide. Reject a mixed backlog before taking any lease.
-        if operation == "send" and conn.execute(
-                "SELECT 1 FROM outbox WHERE stream=? AND state IN ('pending','leased') "
-                "AND (camera_key IS NOT ? OR camera_schema_version IS NOT 1) LIMIT 1",
-                (contract.STREAM, ":".join(assignment))).fetchone():
-            raise ValueError("unapproved camera backlog")
 
-    if operation == "collect":
-        camera = LocalCamera(cfg["camera_id"], cfg["uid"])
-        if not camera.camera_id.startswith(("unv", "xiaomi")) or not contract.CODE.fullmatch(camera.uid):
-            raise ValueError("invalid camera")
-        batch = scan_local_archive([camera], {"default": root / "archives"}, clock=_now,
-                                   zone=timezone(timedelta(hours=3)))
-        if batch.diagnostic:
-            raise ValueError("scan unavailable")
-        check, = batch.checks
-        fact = contract.normalize_check(check, agent_code=scope["agentCode"],
-            pickup_point_code=scope["pickupPointCode"], expected_pvz=cfg["point"],
-            device_code=cfg["device"], expected_camera_id=camera.camera_id,
-            source=scope["source"], valid_until=batch.observed + timedelta(hours=2))
+    def recheck():
         if _authorize(ini, operation) != settings:
             raise ValueError("registration changed")
-        result = store.record(fact, now_ms=time.time_ns() // 1_000_000)
-        return {"result": result.status, "messageId": result.message_id}
 
+    if operation == "collect":
+        zone = timezone(timedelta(hours=3)) if binding.timezone == "Europe/Moscow" else ZoneInfo(binding.timezone)
+        batch = scan_local_archive([LocalCamera(c.name, c.uid, c.name) for c in allowed],
+                                   {c.name: c.root for c in allowed}, clock=_now, zone=zone)
+        if batch.diagnostic:
+            raise ValueError("scan unavailable")
+        facts = [contract.normalize_check(check, agent_code=binding.agent_code,
+            pickup_point_code=binding.pickup_point_code, expected_pvz=binding.pickup_point_code,
+            device_code=c.device, expected_camera_id=c.name, source=c.source,
+            valid_until=batch.observed + timedelta(hours=2))
+            for c, check in zip(allowed, batch.checks, strict=True)]
+        results = []
+        for fact in facts:
+            recheck()
+            result = store.record(fact, now_ms=time.time_ns() // 1_000_000)
+            results.append({"result": result.status, "messageId": result.message_id})
+        return results[0] if len(results) == 1 else {"observations": results}
+
+    profile = json.loads(site.profile.canonical)
+    grants = [g for g in profile["grants"] if g["stream"] == contract.STREAM and g["send"]]
+    assignments = [tuple(g["scope"][k] for k in contract.SCOPE) for g in grants]
+    # Profile v1 guarantees one publisher and version per stream.
+    grant = grants[0]
     secret = root / f'{grant["publisher"]}-v{grant["secretVersion"]}.secret'
     transport = CameraAMQPTransport(
-        host="127.0.0.1", port=int(cfg["port"]), vhost=profile["vhost"], exchange=profile["exchange"],
+        host="127.0.0.1", port=site.port, vhost=binding.vhost, exchange=binding.exchange,
         routing_key=grant["routingKey"], user=grant["publisher"], password=_password(secret),
-        assignments=[assignment], not_before_ms=int(datetime.fromisoformat(
-            profile["issuedAt"].replace("Z", "+00:00")).timestamp()) * 1000)
+        assignments=assignments, not_before_ms=_observed_ms(profile["issuedAt"]))
+
+    def guard(db):
+        # A claim is stream-wide. Never lease an older or foreign packet and
+        # subsequently quarantine it because the current registration changed.
+        for mid, key, version, revision, raw in db.execute(
+                "SELECT message_id,camera_key,camera_schema_version,revision,payload FROM outbox "
+                "WHERE stream=? AND state IN ('pending','leased')", (contract.STREAM,)):
+            wire = json.loads(raw)
+            canonical, wire_id = transport._validate(wire)
+            if (version != 1 or canonical != raw or wire_id != mid or wire["entityKey"] != key
+                    or wire["revision"] != revision
+                    or _observed_ms(wire["observedAt"]) >= _observed_ms(profile["expiresAt"])):
+                raise ValueError("unapproved camera backlog")
+        recheck()
 
     def publish(body, *, timeout_ms):
         try:
-            if _authorize(ini, "send") != settings:
-                return Response(403)
-        except (ValueError, OSError, KeyError, IniError, RuntimeError):
+            recheck()
+        except (ValueError, OSError, KeyError, RuntimeError):
             return Response(403)
         return transport(body, timeout_ms=timeout_ms)
 
-    if _authorize(ini, "send") != settings:
-        raise ValueError("registration changed")
+    store.before_claim = guard
     return Sender(store, publish, lambda: time.time_ns() // 1_000_000, policy=Policy(limit=1)).cycle()

@@ -46,6 +46,7 @@ class SharedSQLiteStore:
     """
 
     _stream = None
+    before_claim = None  # optional scope guard under the same BEGIN IMMEDIATE
 
     def __init__(self, db_path, *, state_root, mode, agent_code, profile=None,
                  busy_timeout_ms=1000, queue_limit=10_000):
@@ -201,6 +202,8 @@ class SharedSQLiteStore:
         with self._write() as db:
             _, values = self._scope(db)
             layout = queue.Layout.KPI_STREAM if values else queue.Layout.KPI_LEGACY
+            if self.before_claim is not None:
+                self.before_claim(db)
             return queue.claim(db,layout,values,now_ms,limit,lease_ms,max_bytes,pause_scope=(self._stream,))
 
     def settle(self, message_id, lease_token, outcome, now_ms, *,

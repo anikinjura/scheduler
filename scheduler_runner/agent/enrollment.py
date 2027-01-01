@@ -27,6 +27,8 @@ class Enrollment:
     state_root: Path
     edge_profile: str | None
     origin: str | None
+    port: int | None
+    camera_db: str
 
     def permits(self, operation, stream, *, device=None, source=None):
         """Exact device/source for cameras, device for Health, installation for Edge."""
@@ -102,7 +104,14 @@ def load_enrollment(now, *, environ=None, origin=None):
             _fail("invalid_local_binding")
         if refs != {(g["stream"], g["publisher"], g["secretVersion"]) for g in grants}:
             _fail("invalid_profile_reference")
-        return Enrollment(binding, local, verified, cameras, _path(cfg["state_root"]), profile_id, expected)
+        if cfg.get("host", "127.0.0.1") != "127.0.0.1":
+            _fail("invalid_local_binding")
+        port = int(cfg["port"]) if "port" in cfg else None
+        camera_db = cfg.get("camera_db", "camera.sqlite")
+        if (port is not None and not 1 <= port <= 65535) or camera_db not in ("camera.sqlite", "agent.sqlite"):
+            _fail("invalid_local_binding")
+        return Enrollment(binding, local, verified, cameras, _path(cfg["state_root"]), profile_id,
+                          expected, port, camera_db)
     except ProfileError:
         raise
     except (KeyError, ValueError, ZoneInfoNotFoundError):
