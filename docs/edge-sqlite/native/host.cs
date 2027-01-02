@@ -4,6 +4,7 @@ using System.Diagnostics;
 class RegisteredEdgeHost {
   static int Main(string[] args) {
     string root = AppDomain.CurrentDomain.BaseDirectory;
+    if (File.Exists(Path.Combine(root,"STOP"))) return 2;
     if (args.Length < 1 || !System.Text.RegularExpressions.Regex.IsMatch(
         args[0], @"\Achrome-extension://[a-p]{32}/\z")) return 2;
     // The registered Python entry point checks the exact origin against S1 and HKCU.

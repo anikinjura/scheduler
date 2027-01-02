@@ -204,6 +204,16 @@ def _all():
         rows.append(row)
         if reading["status"] not in ("waiting", "empty"):
             failed = True
+    if derived and "WEBDAV_COPY" in ini:
+        from ..cameras.webdav_copy import last_result
+        try:
+            root = Path(ini._sections["AGENT"]["state_root"])
+            _local(root)
+            for parent in (*reversed(root.parents), root):
+                s._entry(parent, directory=True)
+            print("WebDAV", last_result(ini, root))
+        except (ValueError, KeyError, OSError, s.StatusError):
+            print("WebDAV — результат недоступен")
     if not rows:
         print("Нет секций [DELIVERY_STATUS:имя] в pvz_config.ini")
         return 2
@@ -216,7 +226,7 @@ def _all():
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__,
         epilog="Настройка и примеры: docs/pvz-maintenance/TZ-03/RUNTIME.md")
-    parser.add_argument("--all", action="store_true", help="зарегистрированные камеры, Health и секции DELIVERY_STATUS:имя")
+    parser.add_argument("--all", action="store_true", help="камеры, Health, Edge, результат WebDAV и секции DELIVERY_STATUS:имя")
     for name in ("ini","state-root","db","profile"):
         parser.add_argument("--"+name,type=Path)
     args=parser.parse_args(argv)

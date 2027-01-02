@@ -149,7 +149,7 @@ def runner_task(name):
     if _authorize(ini, operation) is None:
         return None
     return dict(name=name, user="operator", module="scheduler_runner.tasks.system.health_agent",
-                args=["registered", operation, "--ini", str(ini)], timeout=120)
+                args=["registered", operation, "--ini", str(ini)], timeout=210 if operation == "collect" else 120)
 
 
 def _registered(args):

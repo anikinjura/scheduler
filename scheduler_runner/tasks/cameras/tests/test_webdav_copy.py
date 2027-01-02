@@ -27,30 +27,33 @@ destination=mail:shadow/LAB-001
 
 class WebDAVTests(unittest.TestCase):
     def test_target_only_explicit_shadow(self):
+        setup = self.enterContext(tempfile.TemporaryDirectory())
+        temporary_ini = Path(setup).resolve()/"pvz_config.ini"
+        temporary_ini.write_text(ENABLED, encoding="utf-8")
+        self.enterContext(patch.dict(os.environ, PVZ_CONFIG_PATH=str(temporary_ini)))
         from scheduler_runner import runner
         args = SimpleNamespace(user="operator", task="WebDAVShadowCopy", detailed_logs=False, current_time=None)
-        with tempfile.TemporaryDirectory() as folder, patch.object(runner, "parse_arguments", return_value=args), \
+        with patch.object(runner, "parse_arguments", return_value=args), \
                 patch.object(runner, "configure_logger"), patch.object(runner, "run_subprocess") as launch:
-            ini = Path(folder).resolve()/"pvz_config.ini"
-            with patch.dict(os.environ, PVZ_CONFIG_PATH=str(ini)):
-                for disabled in ("[DEFAULT]\nenabled=true\n", ENABLED.replace("enabled=true", "", 1),
-                                 ENABLED.replace("[WEBDAV_COPY]\nenabled=true", "[WEBDAV_COPY]"),
-                                 ENABLED.replace("enabled=true", "enabled=false")):
-                    ini.write_text(disabled, encoding="utf-8")
-                    self.assertEqual(wd.run()["reason"], "disabled")
-                    with self.assertRaises(SystemExit) as result:
-                        runner.main()
-                    self.assertEqual(result.exception.code, 0)
-                    launch.assert_not_called()
-                for bad in ("cameras/LAB-001", "shadow/LAB-002", "shadow/../LAB-001"):
-                    ini.write_text(ENABLED.replace("shadow/LAB-001", bad), encoding="utf-8")
-                    with self.assertRaises(ValueError):
-                        wd.runner_task(args.task)
-                ini.write_text(ENABLED, encoding="utf-8")
+            ini = temporary_ini
+            for disabled in ("[DEFAULT]\nenabled=true\n", ENABLED.replace("enabled=true", "", 1),
+                             ENABLED.replace("[WEBDAV_COPY]\nenabled=true", "[WEBDAV_COPY]"),
+                             ENABLED.replace("enabled=true", "enabled=false")):
+                ini.write_text(disabled, encoding="utf-8")
+                self.assertEqual(wd.run()["reason"], "disabled")
                 with self.assertRaises(SystemExit) as result:
                     runner.main()
                 self.assertEqual(result.exception.code, 0)
-                self.assertEqual(launch.call_args.kwargs["args"], ["webdav", str(ini)])
+                launch.assert_not_called()
+            for bad in ("cameras/LAB-001", "shadow/LAB-002", "shadow/../LAB-001"):
+                ini.write_text(ENABLED.replace("shadow/LAB-001", bad), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    wd.runner_task(args.task)
+            ini.write_text(ENABLED, encoding="utf-8")
+            with self.assertRaises(SystemExit) as result:
+                runner.main()
+            self.assertEqual(result.exception.code, 0)
+            self.assertEqual(launch.call_args.kwargs["args"], ["webdav", str(ini)])
 
     def test_sharing_violation_prevents_parallel_copy(self):
         error = OSError("sharing violation")

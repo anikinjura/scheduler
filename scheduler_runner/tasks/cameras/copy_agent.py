@@ -147,16 +147,22 @@ def main(argv=None):
     cli = parser()
     args = cli.parse_args(argv)
     if args.action == "webdav":
-        from .webdav_copy import run
+        from .webdav_copy import run, save_result
         try:
             result = run(args.ini)
         except BlockingIOError:
-            print('{"status":"webdav_busy"}')
-            return 3
+            result = {"reason": "webdav_busy"}
         except (ValueError, KeyError, OSError, configparser.Error):
-            print('{"status":"webdav_preflight_failed"}')
-            return 2
+            result = {"reason": "webdav_preflight_failed"}
+        if result["reason"] != "disabled":
+            try:
+                save_result(args.ini, result)
+            except (OSError, ValueError, KeyError, configparser.Error):
+                print('{"status":"webdav_result_unavailable"}')
+                return 2
         print(json.dumps(result, sort_keys=True))
+        if result["reason"] in ("webdav_busy", "webdav_preflight_failed"):
+            return 3 if result["reason"] == "webdav_busy" else 2
         return 0 if result["reason"] in ("disabled", "copied", "skipped_by_size", "no_files") else 1
     if args.action == "copy-production":
         # Reject invalid explicit launch settings before calling any legacy copier.

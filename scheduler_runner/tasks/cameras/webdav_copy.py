@@ -209,3 +209,48 @@ def run(ini=None):
                 copied=attempt.copied if complete else None,
                 skipped_by_size=attempt.skipped if complete else None,
                 complete=complete, bytes=transferred, archive_verified=False, **backlog)
+
+
+def save_result(ini, result):
+    """Persist only the last sanitized CLI result, never rclone output or paths."""
+    from datetime import datetime, timezone
+    import tempfile
+    from ...agent.paths import local_path
+    settings = configparser.ConfigParser(interpolation=None)
+    with (ini or local_config_path()).open(encoding="utf-8-sig") as file:
+        settings.read_file(file)
+    agent = settings._sections["AGENT"]
+    if "state_root" not in agent:  # standalone S5 lab
+        return
+    root = Path(agent["state_root"])
+    path = local_path(root, root/"webdav-last.json")
+    data = dict(at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                installation=agent["installation_id"], point=agent["point"],
+                reason=result["reason"], copied=result.get("copied"),
+                skipped_by_size=result.get("skipped_by_size"), bytes=result.get("bytes"),
+                older_than_window_files=result.get("older_than_window_files"))
+    with tempfile.NamedTemporaryFile(dir=root, delete=False) as f:
+        f.write(json.dumps(data).encode())
+    try:
+        os.replace(f.name, path)
+    finally:
+        Path(f.name).unlink(missing_ok=True)
+
+
+def last_result(ini, root):
+    from ...agent.paths import local_path
+    agent = ini._sections["AGENT"]
+    mode = "shadow" if ini._sections["WEBDAV_COPY"].get("enabled", "").lower() == "true" else "disabled"
+    path = local_path(root, root/"webdav-last.json")
+    if not path.exists():
+        return mode + " — нет результата"
+    with path.open("rb") as f:
+        row = json.loads(f.read(2049))
+    if (not isinstance(row, dict) or row.get("installation") != agent["installation_id"]
+            or row.get("point") != agent["point"] or type(row.get("reason")) is not str
+            or not re.fullmatch("[a-z_]{1,48}", row["reason"]) or type(row.get("at")) is not str
+            or not re.fullmatch(r"[0-9T:+-]{25}", row["at"])):
+        raise ValueError("invalid result")
+    counts = " ".join(f"{k}={row[k] if type(row.get(k)) is int else 'н/д'}"
+                      for k in ("copied", "skipped_by_size", "bytes", "older_than_window_files"))
+    return f"{mode} — {row['at']} {row['reason']} {counts}"
