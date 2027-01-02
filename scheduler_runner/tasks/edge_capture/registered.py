@@ -150,6 +150,8 @@ def transfer():
         require(source._verify(db) == 5 and source._home(db) == auth.site.local.pvz_id,
                 "edge_home_mismatch")
         _edge_binding(db, auth.scope)
+        require(not db.execute("SELECT 1 FROM outbox WHERE state='leased' LIMIT 1").fetchone(),
+                "source_leased")
         check_integrity(db)
         tables = [row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")]
         require(all(re.fullmatch(r"[a-z_]+", name) for name in tables), "edge_schema")

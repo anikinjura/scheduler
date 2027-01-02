@@ -24,7 +24,7 @@ def require(ok, code):
         raise ValueError(code)
 
 
-def settings():
+def settings(*, offline=True):
     path = registration.local_config_path()
     safe_path(path)
     require(path.is_absolute() and path.resolve() == path, "ini")
@@ -39,7 +39,8 @@ def settings():
                 for c in site.cameras), "test_archive")
     edge = ini._sections.get("EDGE", {})
     if site.binding.edge:
-        require(site.local.mode == "production" and edge.get("broker_enabled") == "false",
+        allowed = ("false",) if offline else ("false", "true")
+        require(site.local.mode == "production" and edge.get("broker_enabled") in allowed,
                 "edge_requires_production_and_local_only")
     grants = json.loads(site.profile.canonical)["grants"]
     secrets = set()
@@ -48,6 +49,24 @@ def settings():
             require(site.port, "missing_port")
             secrets.add(site.state_root / f'{g["publisher"]}-v{g["secretVersion"]}.secret')
     return ini, site, sorted(secrets)
+
+
+def _tasks(site, shadow):
+    # S1 has matched each grant to a local assignment. One target per operation,
+    # even when several cameras permit it. Edge publishing stays manual.
+    names = set()
+    for grant in json.loads(site.profile.canonical)["grants"]:
+        if grant["stream"] == "edge_capture_diagnostics":
+            if grant["collect"]:
+                names.add("RegisteredEdgeCatchUp")
+            continue
+        prefix = {"technical_state": "RegisteredCamera", "windows_health": "RegisteredHealth"}[grant["stream"]]
+        for op in ("collect", "send"):
+            if grant[op]:
+                names.add(prefix + op.title())
+    if shadow:
+        names.add("WebDAVShadowCopy")
+    return sorted(names)
 
 
 def _health(site, path, create=False):
@@ -105,6 +124,8 @@ def _copy(site, source, target):
     store, reader, verify, version, _ = _open(site, source)
     with store._write() as db:
         verify(db)
+        require(not db.execute("SELECT 1 FROM outbox WHERE state='leased' LIMIT 1").fetchone(),
+                "source_leased")
         tables = [r[0] for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")]
         require(all(re.fullmatch("[a-z_0-9]+", t) for t in tables), "schema")
         backup_and_verify(target, db, reader=reader, read_version=verify, expected_version=version,
@@ -142,7 +163,8 @@ def provision(action, previous=None):
             sources.append(Path(ini._sections["EDGE"]["previous_root"])/"edge.sqlite")
         # Check all bindings before publishing even the first copy.
         for src in sources:
-            _open(site, src)
+            *_, counts = _open(site, src)
+            require(not counts.get("leased"), "source_leased")
         for src, dst in zip(sources[:2], targets[:2]):
             _copy(site, src, dst)
         if site.binding.edge:
@@ -156,16 +178,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("plan", "fresh", "copy", "check"))
     parser.add_argument("--previous", type=Path)
+    parser.add_argument("--offline", action="store_true", help="preflight before preparing Host and databases")
     args = parser.parse_args()
     try:
         if args.action == "plan":
-            ini, site, secrets = settings()
+            ini, site, secrets = settings(offline=args.offline)
             edge = ini._sections.get("EDGE", {})
             web = ini._sections.get("WEBDAV_COPY", {})
-            result = dict(state=str(site.state_root), profile=ini._sections["AGENT"]["profile"],
+            shadow = web.get("enabled", "").lower() == "true" and web.get("mode") == "shadow"
+            result = dict(tasks=_tasks(site, shadow), state=str(site.state_root), profile=ini._sections["AGENT"]["profile"],
                           camera=site.camera_db, secrets=list(map(str, secrets)), origin=site.origin,
                           home=edge.get("windows_home"), host=edge.get("host_path"),
-                          sha=edge.get("host_sha256"), web=web.get("enabled","").lower()=="true",
+                          sha=edge.get("host_sha256"), web=shadow,
                           config=web.get("config"), rclone=web.get("rclone"))
         else:
             result = provision(args.action, args.previous)

@@ -5,7 +5,9 @@ from datetime import datetime, timezone, timedelta
 import io
 import json
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
 import time
 import unittest
 from unittest.mock import patch
@@ -23,7 +25,7 @@ class InstallationTests(unittest.TestCase):
     install = lab.RegisteredEdgeTests.install
     host = lab.RegisteredEdgeTests.host
 
-    def configure(self, second=False, previous=None):
+    def configure(self, second=False, previous=None, *, grants=None, broker='false'):
         self.doc["grants"] = json.loads((Path(__file__).parents[1] /
             "scheduler_runner/agent/tests/fixtures/agent-profile-v1.json").read_bytes())["grants"]
         if second:
@@ -32,7 +34,9 @@ class InstallationTests(unittest.TestCase):
             for g in self.doc["grants"]:
                 g["scope"].update(agentCode="lab-agent-b", pickupPointCode="LAB-002")
                 g["publisher"] = g["publisher"].replace("agent-a", "agent-b")
-        self.install()
+        if grants is not None:
+            self.doc["grants"] = grants
+        self.install(broker=broker)
         text = self.ini.read_text(encoding="utf-8") + f"""
 [CAMERA_ROOTS]
 a={self.root}/archive
@@ -52,6 +56,8 @@ secret_version=1
 [WEBDAV_COPY]
 enabled=false
 """
+        if not any(g["stream"] == "edge_capture_diagnostics" for g in self.doc["grants"]):
+            text = text[:text.index("[EDGE]")] + text[text.index("[CAMERA_ROOTS]"):]
         if second:
             for a,b in (("agent-a","agent-b"), ("LAB-001","LAB-002"), ("Точка-001","Точка-002"), ("inst-lab-a-0001","inst-b"),
                         ("reg-lab-a-0001","reg-b")):
@@ -88,7 +94,7 @@ enabled=false
             setup.provision("copy", old)
         self.assertFalse(list(self.root.glob("*.sqlite")))
 
-    def test_history_and_status(self):
+    def seed_history(self, *, ack=True):
         self.configure()
         setup.provision("fresh")
         now = datetime.now(timezone.utc)
@@ -99,13 +105,19 @@ enabled=false
         store = CameraStore(self.root/"camera.sqlite", state_root=self.root, mode="production",
                             agent_code="lab-agent-a")
         ms = time.time_ns()//1000000
-        row, = store.claim(ms, 1, 20000)
-        store.settle(row["message_id"], row["lease_token"], "acked", ms, receipt_id="lab")
+        if ack:
+            row, = store.claim(ms, 1, 20000)
+            store.settle(row["message_id"], row["lease_token"], "acked", ms, receipt_id="lab")
         with patch.object(health_agent,"collect_probe",return_value=health_agent.c.normalize(
                 {}, observed=now.isoformat(), diagnostic="probe_error")):
             health_agent.execute(health_agent.parser().parse_args(["registered","collect"]))
         self.host().commit(replace(lab.live_batch(), scope=lab.site.SCOPE))
         lab.registered.run("catch-up")
+        return store
+
+    def test_history_and_status(self):
+        self.seed_history()
+
         def history(root):
             result = {}
             for name in ("camera.sqlite","health.sqlite","edge.sqlite"):
@@ -129,3 +141,82 @@ enabled=false
             self.assertEqual(delivery_status.main(["--all"]),0)
         for label in ("technical_state","windows_health","edge_capture_diagnostics","skipped_by_size=2"):
             self.assertIn(label,out.getvalue())
+
+    def plan(self):
+        with patch("sys.argv", ["installation", "plan"]), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(setup.main(), 0)
+        return json.loads(out.getvalue())
+
+    def test_live_edge_broker_does_not_block_independent_tasks(self):
+        self.configure(broker="true")
+        plan = self.plan()
+        for module, prefix in ((registered_camera, "RegisteredCamera"), (health_agent, "RegisteredHealth")):
+            for op in ("Collect", "Send"):
+                name = prefix + op
+                self.assertIn(name, plan["tasks"])
+                self.assertEqual(module.runner_task(name)["name"], name)
+        with patch("sys.argv", ["installation", "plan", "--offline"]), redirect_stdout(io.StringIO()):
+            self.assertEqual(setup.main(), 2)
+        with self.assertRaisesRegex(ValueError, "edge_requires_production_and_local_only"):
+            setup.provision("fresh")
+        self.assertFalse(list(self.root.glob("*.sqlite")))
+
+    def test_xml_matches_grants_and_opt_in_on_repeat(self):
+        self.configure()
+        grants = self.doc["grants"]
+        self.ini.write_text(self.ini.read_text(encoding="utf-8").replace(
+            "enabled=false", "enabled=true\nmode=shadow\ndestination=mail:shadow/LAB-001"), encoding="utf-8")
+        full = self.plan()
+        self.assertEqual(len(full["tasks"]), 6)
+        grants[0]["send"] = grants[1]["collect"] = grants[2]["collect"] = False
+        self.configure(grants=grants)
+        expected = ["RegisteredCameraCollect", "RegisteredHealthSend"]
+        self.assertEqual(self.plan()["tasks"], expected)
+        self.configure(grants=grants[:2])
+        restricted = self.plan()
+        self.assertEqual(restricted["tasks"], expected)
+        for g in grants[:2]:
+            g.update(collect=False, send=False)
+        self.configure(grants=grants[:2])
+        empty = self.plan()
+        self.assertEqual(empty["tasks"], [])
+        ps = shutil.which("pwsh") or shutil.which("powershell.exe")
+        if not ps:
+            self.skipTest("PowerShell required for staging XML")
+        script = Path(__file__).parents[1]/"tools/agent-kit/Tasks.ps1"
+        for plan in (full, restricted, empty):
+            path = self.root/"plan.json"
+            path.write_text(json.dumps(plan))
+            subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command",
+                "$ErrorActionPreference='Stop'; . '"+str(script).replace("'", "''")+
+                "'; $p=Get-Content -Raw plan.json|ConvertFrom-Json; "
+                "Write-AgentTasks 'S-1-5-21-1' 'lab.ini' $p.state $p.camera $p.state -Allowed $p.tasks"],
+                cwd=self.root, check=True, timeout=20)
+            self.assertEqual(sorted(p.stem[10:] for p in self.root.glob("Scheduler-*.xml")), plan["tasks"])
+
+    def test_leased_source_blocks_preflight_and_locked_copy(self):
+        camera = self.seed_history(ack=False)
+        old = self.root
+        site = setup.settings()[1]
+        health = setup._health(site, old/"health.sqlite")
+        edge = lab.registered.open_registered("collect").queue
+        self.root = old.parent/"target"
+        self.root.mkdir()
+        self.configure(previous=old)
+        # Reverse preflight order: each new lease is the first blocker.
+        for name, store in (("edge.sqlite", edge), ("health.sqlite", health), ("camera.sqlite", camera)):
+            with self.subTest(name=name):
+                row, = store.claim(time.time_ns()//1000000, 1, 60000)
+                with self.assertRaisesRegex(ValueError, "source_leased"):
+                    setup.provision("copy", old)
+                # The copy operation must also reject the lease independently of preflight.
+                with self.assertRaisesRegex(ValueError, "source_leased"):
+                    if store is edge:
+                        lab.registered.transfer()
+                    else:
+                        setup._copy(site, old/name, self.root/name)
+                self.assertFalse(list(self.root.glob("*.sqlite*")))
+                with closing(sqlite3.connect(old/name)) as db:
+                    token = "token" if store is health else "lease_token"
+                    self.assertEqual(db.execute(f"SELECT state,{token},payload FROM outbox WHERE message_id=?",
+                        (row["message_id"],)).fetchone(), ("leased", row["lease_token"], row["payload_json"].encode()))

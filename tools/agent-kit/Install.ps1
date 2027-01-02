@@ -75,7 +75,7 @@ if($Action -eq 'Build'){
 }
 Assert-Private $Ini
 if([IO.Path]::GetFullPath($Ini).StartsWith("$root\",[StringComparison]::OrdinalIgnoreCase)){throw 'External INI required'}
-$raw=& $py -B -m scheduler_runner.agent.installation plan
+$raw=& $py -B -m scheduler_runner.agent.installation plan --offline
 if($LASTEXITCODE){throw 'Registration refused'}
 $plan=$raw | ConvertFrom-Json
 foreach($p in @($plan.state,$plan.profile)+@($plan.secrets)){
@@ -116,7 +116,7 @@ try {
     if($LASTEXITCODE){throw 'State validation failed'}
     . "$root\Tasks.ps1"
     [void][IO.Directory]::CreateDirectory("$root\tasks")
-    Write-AgentTasks $sid $Ini $plan.state $plan.camera "$root\tasks"
+    Write-AgentTasks $sid $Ini $plan.state $plan.camera "$root\tasks" -Allowed $plan.tasks
     Write-Output 'Prepared only. STOP remains in place. XML disabled.'
 } catch {
     if($created -and (Get-Item -LiteralPath $key).GetValue('') -eq $manifest){Remove-Item -LiteralPath $key}
